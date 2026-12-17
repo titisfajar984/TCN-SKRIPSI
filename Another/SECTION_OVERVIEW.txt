@@ -1,0 +1,566 @@
+================================================================================
+NOTEBOOK SKRIPSI TCN — SECTION OVERVIEW & EXECUTION FLOW
+================================================================================
+
+📌 KETERANGAN SINGKAT SETIAP SECTION UNTUK BAB 4 SKRIPSI
+
+================================================================================
+4.1 KONFIGURASI & SETUP
+================================================================================
+
+Purpose:
+  Menyiapkan semua library, path configuration, dan global hyperparameters
+  yang digunakan di seluruh pipeline.
+
+Sub-sections:
+  a) Library imports (PyTorch, Optuna, scikit-learn, dll)
+  b) Path configuration (folder structure untuk data & results)
+  c) Matplotlib styling (unified plot appearance untuk skripsi)
+  d) Global hyperparameters (commodities, horizons, data split ratios, dll)
+
+Output:
+  ✓ Folder structure created
+  ✓ Matplotlib style configured
+  ✓ All constants defined
+
+Expected output:
+  ✓ PyTorch device: cuda/cpu
+  ✓ Path verification
+  ✓ Hyperparameter summary
+
+
+================================================================================
+4.2 DATA LOADING & EDA RINGKAS
+================================================================================
+
+Purpose:
+  Load raw data dari CSV dan melakukan exploratory data analysis untuk
+  memahami karakteristik 10 komoditas.
+
+Process:
+  1. Load CSV → pandas DataFrame
+  2. Parse dates & sort by commodity & date
+  3. Compute descriptive statistics (mean, std, min, max, quartiles)
+  4. Visualize time series untuk 10 komoditas (5×2 grid)
+
+Output:
+  📊 01_time_series_all_commodities.png
+     - Time series plot semua komoditas 2017-2025
+     - Individual title + grid untuk setiap komoditas
+     - Saved ke results/eda/
+
+  📈 Descriptive statistics printed
+     - Count, mean, std, min, q25, median, q75, max per commodity
+
+
+================================================================================
+4.3 DATA CLEANING
+================================================================================
+
+Purpose:
+  Membersihkan data dari missing values, outliers, dan memvalidasi
+  temporal consistency.
+
+Process:
+  1. Imputation: Forward-fill & backward-fill untuk missing values
+  2. Outlier detection: IQR method (multiplier=1.5)
+     - Q1, Q3 calculated
+     - IQR = Q3 - Q1
+     - Lower bound = Q1 - 1.5×IQR
+     - Upper bound = Q3 + 1.5×IQR
+     - Cap values ke bounds
+  3. Validation: Check no duplicate dates per commodity
+
+Output:
+  🔄 cleaned_data.csv
+     - Saved ke data/processed/
+     - Shape: (n_rows, 3) → [Date, Commodity, Price]
+
+
+================================================================================
+4.4 FEATURE ENGINEERING — 15 FITUR
+================================================================================
+
+Purpose:
+  Transform raw price data menjadi 15 features (14 univariat + 1 multivariat)
+  untuk training TCN model.
+
+Process:
+
+A. MULTIVARIATE FEATURE: Pair_Price
+   ├─ Compute correlation matrix dari training data saja (70%)
+   ├─ Untuk setiap komoditas, cari komoditas lain dengan r tertinggi
+   └─ Store best_pair mapping untuk extract Pair_Price
+
+   Example:
+   - Beras IR64 ↔ Beras Pera (r = 0.95)
+   - Cabai Merah ↔ Cabai Rawit (r = 0.92)
+
+B. UNIVARIATE FEATURES: 14 fitur
+   ├─ Price: Original price P_t
+   ├─ Lag features (5):
+   │  ├─ Lag_1  = P_{t-1}
+   │  ├─ Lag_3  = P_{t-3}
+   │  ├─ Lag_7  = P_{t-7}
+   │  ├─ Lag_14 = P_{t-14}
+   │  └─ Lag_30 = P_{t-30}
+   ├─ Moving Average (3):
+   │  ├─ MA_7  = (P_t + ... + P_{t-6}) / 7
+   │  ├─ MA_14 = (P_t + ... + P_{t-13}) / 14
+   │  └─ MA_30 = (P_t + ... + P_{t-29}) / 30
+   ├─ Exponential MA (3):
+   │  ├─ EMA_7  = α×P_t + (1-α)×EMA_{t-1}, α = 2/(7+1)
+   │  ├─ EMA_14 = α×P_t + (1-α)×EMA_{t-1}, α = 2/(14+1)
+   │  └─ EMA_30 = α×P_t + (1-α)×EMA_{t-1}, α = 2/(30+1)
+   └─ Temporal encoding (2):
+      ├─ sin_Day = sin(2π × dayofyear / 365)
+      └─ cos_Day = cos(2π × dayofyear / 365)
+
+C. MISSING VALUE HANDLING
+   ├─ Drop rows dengan missing values di feature columns
+   └─ Approximately lose 30-40 rows per commodity (lags+MA)
+
+Output:
+  📄 featured_data.csv (data/processed/)
+     - Shape: (n_rows-40, 17) → [Date, Commodity, Price, 14 univariat, Pair_Price]
+  
+  📊 02_pair_price_validation.png (results/eda/)
+     - Scatter plots (5×2): Pair_Price vs Price untuk setiap komoditas
+     - Correlation r value displayed di title
+
+
+================================================================================
+4.5 DATA PREPARATION — SCALING & SLIDING WINDOWS
+================================================================================
+
+Purpose:
+  Normalize data ke [0, 1] range, split ke train/val/test, dan create
+  sliding windows untuk time series forecasting.
+
+Process:
+  1. Load featured_data.csv
+  2. Per commodity:
+     a. Initialize MinMaxScaler (fit pada training data saja!)
+     b. Compute split indices:
+        - Train: 0 to 70%
+        - Val: 70% to 85%
+        - Test: 85% to 100%
+     c. Scale semua data (train/val/test) menggunakan fitted scaler
+     d. Store scaler untuk inverse transform nanti
+  
+  3. Store normalized data:
+     - all_data_prepared[commodity] = {
+         'X_train': scaled_train_array,
+         'X_val': scaled_val_array,
+         'X_test': scaled_test_array,
+         'dates': date_array
+       }
+
+Output:
+  💾 scalers_dict.pkl (data/processed/)
+     - Python pickle file dengan semua 10 scalers
+     - Dipakai untuk inverse transform predictions ke original price scale
+
+
+================================================================================
+4.6 ARSITEKTUR MODEL TCN
+================================================================================
+
+Purpose:
+  Define temporal convolutional network architecture untuk time series
+  forecasting.
+
+Architecture:
+
+  Input: [batch, 30days, 15features]
+     ↓
+  Transpose: [batch, 15features, 30days]
+     ↓
+  TCNBlock_1 (dilation=1)
+  ├─ CausalConv1d(in=15, out=64, kernel=3, dilation=1)
+  ├─ CausalConv1d(in=64, out=64, kernel=3, dilation=1)
+  └─ Residual connection [batch, 64, 30days]
+     ↓
+  TCNBlock_2 (dilation=2)
+  ├─ CausalConv1d(in=64, out=64, kernel=3, dilation=2)
+  ├─ CausalConv1d(in=64, out=64, kernel=3, dilation=2)
+  └─ Residual connection [batch, 64, 30days]
+     ↓
+  ... (more TCN blocks with exponential dilation)
+     ↓
+  Extract last timestep: [batch, 64]
+     ↓
+  FC Layer: 64 → 1
+     ↓
+  Output: [batch, 1] (1 price prediction)
+
+Key Features:
+  ✓ Causal convolution: padding = (kernel-1)×dilation
+    → prevents information leakage dari future timestamps
+  
+  ✓ Dilated convolution: dilation = 2^i untuk layer i
+    → exponential receptive field
+  
+  ✓ Residual connections: better gradient flow
+  
+  ✓ Dropout: regularization untuk prevent overfitting
+
+Hyperparameters:
+  - num_filters: number of output channels (suggested: 64)
+  - kernel_size: convolution kernel size (suggested: 3)
+  - num_layers: number of TCN blocks (suggested: 2)
+  - dropout: dropout rate (suggested: 0.2)
+
+
+================================================================================
+4.7 TCN BASELINE TRAINING
+================================================================================
+
+Purpose:
+  Train TCN dengan default hyperparameters sebagai baseline untuk
+  comparison dengan optimized model.
+
+Hyperparameters (DEFAULT):
+  - num_filters: 64
+  - kernel_size: 3
+  - num_layers: 2
+  - dropout: 0.2
+  - learning_rate: 0.001
+  - epochs: 150
+  - batch_size: 32
+
+Process (per commodity & horizon):
+  1. Create sliding windows:
+     - Input: 30 days of data
+     - Output: price at day 30+horizon
+     - Example (horizon=7): 30-day window → predict day 37
+
+  2. Convert to PyTorch tensors
+
+  3. Training loop:
+     for epoch in range(150):
+       - Forward pass on training batches
+       - Compute MSE loss
+       - Backward pass & optimizer step
+       - Evaluate on validation set
+       - Early stopping if val_loss no improvement for 20 epochs
+
+Output:
+  📊 baseline_models[commodity][horizon]
+     - Trained model stored in memory
+  
+  📈 baseline_history[commodity][horizon]
+     - {'train_loss': [...], 'val_loss': [...]}
+
+Result:
+  ✓ 30 baseline models trained (10 commodities × 3 horizons)
+  ✓ Baseline established untuk comparison dengan optimized
+
+
+================================================================================
+4.8 BAYESIAN OPTIMIZATION DENGAN OPTUNA
+================================================================================
+
+Purpose:
+  Find optimal hyperparameters untuk TCN menggunakan Bayesian Optimization
+  (Tree-structured Parzen Estimator).
+
+Search Space:
+  num_filters ∈ {32, 64, 128, 256}
+  kernel_size ∈ {2, 3, 4, 5}
+  num_layers ∈ {1, 2, 3, 4}
+  dropout ∈ [0.1, 0.5]
+  learning_rate ∈ [1e-4, 1e-2] log scale
+
+Optimization Settings:
+  - Sampler: TPESampler (Bayesian)
+  - Pruner: MedianPruner (early termination)
+  - n_trials: 50 per (commodity, horizon)
+  - Objective: minimize validation MSE loss
+
+Process (per commodity & horizon):
+  1. Create Optuna study with TPESampler & MedianPruner
+  2. For each trial (50 trials):
+     a. Suggest hyperparameters
+     b. Build TCN model dengan suggested params
+     c. Train untuk max 100 epochs (shorter than baseline)
+     d. Evaluate on validation set
+     e. Prune trial if no improvement
+     f. Report validation loss to Optuna
+  3. Return best trial params & best value
+
+Output:
+  🔍 optuna_studies[commodity][horizon]
+     - Optuna Study object dengan complete trial history
+  
+  📊 best_optuna_params[commodity][horizon]
+     - Dict: {num_filters: X, kernel_size: Y, ...}
+  
+  📈 Trial data saved for visualization later
+
+Result:
+  ✓ 30 optimization studies completed (10 commodities × 3 horizons)
+  ✓ Total 1500 trials trained (50 trials × 30 studies)
+  ✓ Best hyperparameters identified untuk setiap commodity-horizon combo
+
+
+================================================================================
+4.9 FINAL MODEL TRAINING
+================================================================================
+
+Purpose:
+  Train final TCN models menggunakan best hyperparameters dari Optuna,
+  untuk production deployment.
+
+Process (per commodity & horizon):
+  1. Get best_params dari optuna_studies
+  2. Build TCN dengan best_params
+  3. Train untuk max 200 epochs (lebih banyak dari Optuna trials)
+  4. Early stopping dengan patience=20
+  5. Save model weights
+
+Hyperparameters:
+  - Dari best_optuna_params[commodity][horizon]
+  - Plus: epochs=200, batch_size=32
+
+Output:
+  💾 final_models[commodity][horizon]
+     - Trained model stored in memory
+  
+  📈 final_history[commodity][horizon]
+     - {'train_loss': [...], 'val_loss': [...]}
+
+Result:
+  ✓ 30 final models trained (10 commodities × 3 horizons)
+  ✓ Models siap untuk evaluation pada test set
+
+
+================================================================================
+4.10 EVALUASI PADA TEST SET
+================================================================================
+
+Purpose:
+  Evaluate final TCN models pada test set yang belum pernah dilihat
+  selama training.
+
+Metrics:
+  - RMSE: Root Mean Squared Error
+    RMSE = √(MSE) = √((1/N) × Σ(y_pred - y_true)²)
+  
+  - MAE: Mean Absolute Error
+    MAE = (1/N) × Σ|y_pred - y_true|
+  
+  - MAPE: Mean Absolute Percentage Error
+    MAPE = (100/N) × Σ|(y_pred - y_true) / y_true| (%)
+
+Process (per commodity & horizon):
+  1. Get X_test dari all_data_prepared
+  2. Create sliding windows pada test data
+  3. Predict menggunakan final model
+  4. Inverse transform predictions (normalized → original price scale)
+  5. Compute RMSE, MAE, MAPE
+
+Output:
+  📊 results_df (DataFrame)
+     - Columns: [Commodity, Horizon, Model, RMSE, MAE, MAPE]
+     - 60 rows (10 commodities × 3 horizons × 2 models)
+  
+  📈 all_predictions[commodity_H{horizon}]
+     - {'baseline': y_pred_array, 'optimized': y_pred_array}
+
+Summary Table:
+  ├─ Average RMSE/MAE/MAPE by Model
+  ├─ Best model per commodity-horizon
+  └─ Improvement: (baseline - optimized) / baseline × 100%
+
+
+================================================================================
+4.11 OPTUNA VISUALIZATIONS
+================================================================================
+
+Purpose:
+  Create interactive visualizations dari Bayesian Optimization results
+  menggunakan Optuna visualization module.
+
+Visualizations (per commodity & horizon):
+
+1. OPTIMIZATION HISTORY
+   File: 01_optimization_history_{commodity}_H{horizon}.html
+   Shows: Objective function value per trial
+   Use: Visualize convergence & smoothing
+
+2. HYPERPARAMETER IMPORTANCE
+   File: 02_param_importance_{commodity}_H{horizon}.html
+   Shows: Importance score untuk setiap hyperparameter
+   Use: Identify which params most impact optimization
+
+3. PARALLEL COORDINATE PLOT
+   File: 03_parallel_coordinate_{commodity}_H{horizon}.html
+   Shows: Multi-dimensional relationship antar hyperparameters
+   Use: Explore parameter interactions
+
+4. SLICE PLOT
+   File: 04_slice_plot_{commodity}_H{horizon}.html
+   Shows: Individual parameter's influence on objective
+   Use: 1D analysis untuk setiap parameter
+
+5. TRIALS SUMMARY CSV
+   File: trials_summary_{commodity}_H{horizon}.csv
+   Contains: Trial number, params, value, state, datetime, dll
+   Use: Numerical analysis & custom plotting
+
+Additional Metrics (logged):
+  ✓ Total trials: N
+  ✓ Completed trials: N
+  ✓ Pruned trials: N
+  ✓ Best trial number: N
+  ✓ Best value: 0.00XXXX
+
+
+================================================================================
+4.12 MODEL DEPLOYMENT & FINAL ARTIFACTS
+================================================================================
+
+Purpose:
+  Save semua model artifacts untuk production deployment.
+
+Artifacts Saved:
+
+1. MODEL WEIGHTS (.pth files)
+   Location: results/models/
+   Format: PyTorch state_dict
+   Files: tcn_optimized_{commodity}_H{horizon}.pth (×30)
+   
+   Load in production:
+   >>> model = TemporalConvNet(...)
+   >>> model.load_state_dict(torch.load('tcn_optimized_Beras_IR64_H7.pth'))
+
+2. SCALERS (pickle)
+   Location: results/models/scalers_dict.pkl
+   Format: Python pickle
+   Contains: All 10 MinMaxScalers for setiap commodity
+   
+   Load in production:
+   >>> import pickle
+   >>> with open('scalers_dict.pkl', 'rb') as f:
+   >>>     scalers = pickle.load(f)
+   >>>     scaler = scalers['Beras IR64']
+
+3. DEPLOYMENT METADATA (JSON)
+   File: results/models/deployment_info.json
+   Structure:
+   {
+     "commodity_name": {
+       "horizon": {
+         "model_path": "...",
+         "best_params": {
+           "num_filters": 64,
+           "kernel_size": 3,
+           "num_layers": 2,
+           "dropout": 0.2,
+           "learning_rate": 0.001
+         },
+         "architecture": {
+           "input_size": 15,
+           "output_size": 1,
+           "input_window": 30,
+           "feature_names": ["Price", "Lag_1", ...]
+         },
+         "training_info": {
+           "epochs_trained": 145,
+           "best_val_loss": 0.00234
+         }
+       }
+     }
+   }
+
+4. RESULTS SUMMARY (CSV)
+   File: results/predictions/test_results_summary.csv
+   Columns: [Commodity, Horizon, Model, RMSE, MAE, MAPE]
+   Rows: 60 (10 commodities × 3 horizons × 2 model types)
+
+Output Summary:
+  ✓ All models exported (.pth)
+  ✓ Deployment metadata saved (JSON)
+  ✓ Scalers saved (pickle)
+  ✓ Results exported (CSV)
+  ✓ Ready untuk production API deployment!
+
+
+================================================================================
+EXECUTION FLOW & DEPENDENCIES
+================================================================================
+
+4.1 (Setup)
+  ↓
+4.2 (Load data)
+  ↓
+4.3 (Clean data) ← depends on 4.2
+  ↓
+4.4 (Features) ← depends on 4.3
+  ↓
+4.5 (Prepare) ← depends on 4.4
+  ↓
+4.6 (Architecture definition)
+  ↓
+4.7 (Baseline) ← depends on 4.5, 4.6
+  ↓
+4.8 (Optuna) ← depends on 4.5, 4.6 (parallel possible)
+  ↓
+4.9 (Final) ← depends on 4.8
+  ↓
+4.10 (Evaluate) ← depends on 4.7, 4.9, 4.5
+  ↓
+4.11 (Visualize) ← depends on 4.8
+  ↓
+4.12 (Deploy) ← depends on 4.9, 4.10
+
+
+================================================================================
+TOTAL ESTIMATED RUNTIME
+================================================================================
+
+Section                           Time         Cumulative
+─────────────────────────────────────────────────────────
+4.1 Setup                        1 min         1 min
+4.2 Data Loading & EDA           5 min         6 min
+4.3 Data Cleaning                5 min         11 min
+4.4 Feature Engineering          5 min         16 min
+4.5 Data Preparation             5 min         21 min
+4.6 Architecture Definition      0.5 min       21.5 min
+4.7 TCN Baseline                30 min         51.5 min
+4.8 Bayesian Optimization      120 min        171.5 min  ⏱️ LONGEST
+4.9 Final Training              30 min        201.5 min
+4.10 Evaluation                  5 min        206.5 min
+4.11 Visualizations              5 min        211.5 min
+4.12 Deployment                  2 min        213.5 min
+─────────────────────────────────────────────────────────
+TOTAL                          ~3.5 hours
+
+
+Note: Timing assumes 10 commodities × 3 horizons = 30 models
+      If testing dengan 1 commodity saja: ~15-20 minutes
+
+
+================================================================================
+KEY POINTS FOR BAB 4 PEMBAHASAN SKRIPSI
+================================================================================
+
+✅ Setiap section punya penjelasan methodology
+✅ Setiap cell punya docstrings yang explain apa yang dilakukan
+✅ Output visualizations ready untuk di-embed ke BAB 4
+✅ Results tables ready untuk di-copy ke BAB 4
+✅ Code blocks bisa di-paste ke Lampiran (Appendix)
+✅ Mathematical formulas explained di markdown cells
+
+Suggestion:
+  1. Run notebook section by section
+  2. Screenshot key outputs (EDA, results tables)
+  3. Copy-paste markdown explanations
+  4. Include Optuna visualizations di pembahasan
+  5. Write methodology description berdasarkan code logic
+  6. Create table summarizing results
+
+================================================================================
+END OF SECTION OVERVIEW
+================================================================================

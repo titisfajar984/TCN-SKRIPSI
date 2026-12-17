@@ -1,0 +1,61 @@
+Horizon,Commodity,Model,RMSE,MAE,MAPE
+7,Bawang Merah,Baseline,2210.36,1608.53,3.0
+7,Bawang Putih,Baseline,2138.85,1735.87,3.42
+7,Beras,Baseline,371.94,302.19,2.07
+7,Cabai Merah,Baseline,4128.57,3027.99,4.94
+7,Cabai Rawit,Baseline,3668.06,2585.5,3.61
+7,Daging Ayam,Baseline,967.88,767.89,1.73
+7,Daging Sapi,Baseline,1812.16,1319.83,0.8
+7,Gula Pasir,Baseline,1309.5,1018.67,5.82
+7,Minyak Goreng,Baseline,257.22,212.7,1.0
+7,Telur Ayam,Baseline,632.58,481.63,1.73
+15,Bawang Merah,Baseline,3254.18,2480.77,4.67
+15,Bawang Putih,Baseline,4400.2,3950.86,7.63
+15,Beras,Baseline,618.41,498.18,3.4
+15,Cabai Merah,Baseline,5844.24,4131.44,6.73
+15,Cabai Rawit,Baseline,6258.06,4379.29,5.92
+15,Daging Ayam,Baseline,1160.66,908.3,2.05
+15,Daging Sapi,Baseline,1860.58,1377.68,0.83
+15,Gula Pasir,Baseline,564.59,471.66,2.7
+15,Minyak Goreng,Baseline,377.9,302.81,1.42
+15,Telur Ayam,Baseline,933.26,731.87,2.66
+30,Bawang Merah,Baseline,4500.55,3400.42,6.39
+30,Bawang Putih,Baseline,4336.24,3606.2,7.0
+30,Beras,Baseline,814.29,727.1,4.98
+30,Cabai Merah,Baseline,8085.44,5459.68,8.68
+30,Cabai Rawit,Baseline,10392.24,7547.65,10.06
+30,Daging Ayam,Baseline,1308.41,1034.1,2.33
+30,Daging Sapi,Baseline,2220.47,1787.38,1.08
+30,Gula Pasir,Baseline,1288.32,1243.75,7.11
+30,Minyak Goreng,Baseline,626.18,469.12,2.21
+30,Telur Ayam,Baseline,1268.08,1007.73,3.67
+7,Bawang Merah,Optimized,1973.95,1400.4,2.61
+7,Bawang Putih,Optimized,1625.3,1226.78,2.37
+7,Beras,Optimized,140.35,114.97,0.79
+7,Cabai Merah,Optimized,3474.85,2412.45,3.85
+7,Cabai Rawit,Optimized,3594.41,2462.53,3.49
+7,Daging Ayam,Optimized,925.3,706.65,1.58
+7,Daging Sapi,Optimized,1792.24,1270.7,0.77
+7,Gula Pasir,Optimized,64.7,54.08,0.31
+7,Minyak Goreng,Optimized,133.94,97.69,0.46
+7,Telur Ayam,Optimized,545.47,373.69,1.35
+15,Bawang Merah,Optimized,2784.65,1994.08,3.7
+15,Bawang Putih,Optimized,2273.47,1809.91,3.51
+15,Beras,Optimized,558.01,451.43,3.09
+15,Cabai Merah,Optimized,5887.57,4258.91,6.82
+15,Cabai Rawit,Optimized,6067.93,4295.21,6.05
+15,Daging Ayam,Optimized,1033.64,801.63,1.81
+15,Daging Sapi,Optimized,1883.38,1444.6,0.87
+15,Gula Pasir,Optimized,273.72,257.62,1.47
+15,Minyak Goreng,Optimized,180.27,129.77,0.61
+15,Telur Ayam,Optimized,958.54,643.88,2.3
+30,Bawang Merah,Optimized,3812.63,2895.58,5.46
+30,Bawang Putih,Optimized,2955.07,2449.87,4.78
+30,Beras,Optimized,684.79,567.38,3.89
+30,Cabai Merah,Optimized,7831.69,5522.67,9.13
+30,Cabai Rawit,Optimized,8284.35,5653.11,7.76
+30,Daging Ayam,Optimized,1216.74,930.65,2.1
+30,Daging Sapi,Optimized,1967.56,1487.04,0.9
+30,Gula Pasir,Optimized,501.6,453.84,2.59
+30,Minyak Goreng,Optimized,550.71,449.89,2.12
+30,Telur Ayam,Optimized,1304.66,960.45,3.45

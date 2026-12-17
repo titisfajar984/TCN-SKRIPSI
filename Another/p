@@ -1,0 +1,1140 @@
+import nbformat as nbf
+
+nb = nbf.v4.new_notebook()
+cells = []
+
+def md(src):
+    cells.append(nbf.v4.new_markdown_cell(src))
+
+def code(src):
+    cells.append(nbf.v4.new_code_cell(src))
+
+# ------------------------------------------------------------------
+md(r"""# BAB IV IMPLEMENTASI DAN HASIL
+
+Notebook ini merupakan **versi final skripsi** untuk prediksi harga 10 komoditas pangan
+strategis di Jawa Timur menggunakan **Temporal Convolutional Network (TCN)**.
+
+Notebook hanya berisi dua skenario pemodelan:
+
+1. **TCN Baseline** — hyperparameter default (sebelum optimasi).
+2. **TCN Optimized** — hyperparameter hasil *Bayesian Optimization* dengan **Optuna**.
+
+Seluruh komponen LSTM telah dihapus. Struktur mengikuti alur BAB IV sebagai berikut:
+
+- 4.1 Import Library
+- 4.2 Konfigurasi Project
+- 4.3 Load Dataset
+- 4.4 Feature Engineering
+- 4.5 TCN Baseline
+- 4.6 Optimasi Hyperparameter Menggunakan Optuna
+- 4.7 TCN Setelah Optimasi
+- 4.8 Perbandingan Baseline dan Optimized
+- 4.9 Penyimpanan Model (Deployment)
+- 4.10 Kesimpulan Hasil Eksperimen
+""")
+
+# ------------------------------------------------------------------
+md("## 4.1 Import Library")
+
+code(r"""
+import os
+import json
+import pickle
+import warnings
+
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import matplotlib.ticker as mticker
+import seaborn as sns
+
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import DataLoader, TensorDataset
+from sklearn.preprocessing import MinMaxScaler
+from sklearn.metrics import r2_score
+
+import optuna
+from optuna.samplers import TPESampler
+from optuna.pruners import MedianPruner
+
+warnings.filterwarnings('ignore')
+optuna.logging.set_verbosity(optuna.logging.WARNING)
+
+plt.rcParams.update({
+    'figure.figsize'   : (14, 5),
+    'axes.grid'        : True,
+    'grid.alpha'       : 0.3,
+    'axes.spines.top'  : False,
+    'axes.spines.right': False,
+    'font.size'        : 11,
+    'savefig.dpi'      : 200,
+})
+
+RANDOM_SEED = 42
+np.random.seed(RANDOM_SEED)
+torch.manual_seed(RANDOM_SEED)
+
+device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
+print(f'PyTorch version : {torch.__version__}')
+print(f'Optuna version  : {optuna.__version__}')
+print(f'Device          : {device}')
+""")
+
+# ------------------------------------------------------------------
+md("## 4.2 Konfigurasi Project")
+
+code(r"""
+# ---------------------------------------------------------------------------
+# Struktur folder project
+# ---------------------------------------------------------------------------
+ROOT = r'F:\SKRIPSI BANGET!!\BISMILLLAH\CODING FIX\tcn_project_2'
+
+DATA_RAW_PATH  = os.path.join(ROOT, 'data', 'raw', 'harga_10komoditas_2017-2025-1.csv')
+PROCESSED_DIR  = os.path.join(ROOT, 'data', 'processed')
+MODEL_DIR      = os.path.join(ROOT, 'models')
+
+EDA_DIR        = os.path.join(ROOT, 'results', 'eda')
+BASELINE_DIR   = os.path.join(ROOT, 'results', 'baseline')
+OPTIMIZED_DIR  = os.path.join(ROOT, 'results', 'optimized')
+OPTUNA_DIR     = os.path.join(ROOT, 'results', 'optuna')
+PREDICTION_DIR = os.path.join(ROOT, 'results', 'prediction')
+EVALUATION_DIR = os.path.join(ROOT, 'results', 'evaluation')
+DEPLOYMENT_DIR = os.path.join(ROOT, 'results', 'deployment')
+
+for d in [PROCESSED_DIR, MODEL_DIR, EDA_DIR, BASELINE_DIR, OPTIMIZED_DIR,
+          OPTUNA_DIR, PREDICTION_DIR, EVALUATION_DIR, DEPLOYMENT_DIR]:
+    os.makedirs(d, exist_ok=True)
+
+# ---------------------------------------------------------------------------
+# Parameter penelitian
+# ---------------------------------------------------------------------------
+INPUT_WINDOW  = 30      # panjang sequence input (hari)
+OUTPUT_WINDOW = 7       # horizon prediksi (hari) -- H+7
+
+TRAIN_RATIO = 0.70
+VAL_RATIO   = 0.15
+TEST_RATIO  = 0.15
+
+N_TRIALS      = 30      # jumlah trial Optuna per komoditas
+BASE_EPOCHS   = 100     # epoch maksimum baseline
+FINAL_EPOCHS  = 150     # epoch maksimum model optimized
+PATIENCE      = 15      # early stopping patience
+
+print(f'ROOT             : {ROOT}')
+print(f'DATA_RAW_PATH ada: {os.path.exists(DATA_RAW_PATH)}')
+print(f'Input window     : {INPUT_WINDOW} hari')
+print(f'Output window    : {OUTPUT_WINDOW} hari')
+print(f'Split            : Train={TRAIN_RATIO:.0%} / Val={VAL_RATIO:.0%} / Test={TEST_RATIO:.0%}')
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.3 Load Dataset
+
+Dataset berisi data harga harian 10 komoditas pangan strategis Jawa Timur periode
+2017–2025 yang bersumber dari **PIHPS Bank Indonesia**, dalam format *long* dengan
+kolom `Commodity`, `Date`, dan `Price`.""")
+
+code(r"""
+df_raw = pd.read_csv(DATA_RAW_PATH)
+df_raw['Date'] = pd.to_datetime(df_raw['Date'])
+df_raw = df_raw.sort_values(['Commodity', 'Date']).reset_index(drop=True)
+
+COMMODITIES = sorted(df_raw['Commodity'].unique().tolist())
+
+print(f'Shape             : {df_raw.shape}')
+print(f'Periode           : {df_raw["Date"].min().date()} s.d. {df_raw["Date"].max().date()}')
+print(f'Jumlah komoditas  : {len(COMMODITIES)}')
+print(f'Daftar komoditas  : {COMMODITIES}')
+print(f'Missing Price     : {df_raw["Price"].isnull().sum()} ({df_raw["Price"].isnull().mean()*100:.2f}%)')
+df_raw.head()
+""")
+
+code(r"""
+# Statistik deskriptif per komoditas
+desc_stats = df_raw.groupby('Commodity')['Price'].describe().round(2)
+desc_stats.to_csv(os.path.join(EDA_DIR, 'descriptive_statistics.csv'))
+desc_stats
+""")
+
+code(r"""
+# Visualisasi tren harga seluruh komoditas
+fig, axes = plt.subplots(5, 2, figsize=(16, 18))
+axes = axes.flatten()
+for i, c in enumerate(COMMODITIES):
+    d = df_raw[df_raw['Commodity'] == c].dropna(subset=['Price'])
+    axes[i].plot(d['Date'], d['Price'], linewidth=0.9, color='#2c3e50')
+    axes[i].set_title(c, fontweight='bold', fontsize=11)
+    axes[i].set_xlabel('Tanggal')
+    axes[i].set_ylabel('Harga (Rp)')
+    axes[i].xaxis.set_major_locator(mdates.YearLocator())
+    axes[i].xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
+plt.suptitle('Tren Harga Harian per Komoditas (2017-2025)', fontweight='bold', fontsize=15, y=1.01)
+plt.tight_layout()
+plt.savefig(os.path.join(EDA_DIR, 'tren_harga_10komoditas.png'), dpi=200, bbox_inches='tight')
+plt.show()
+""")
+
+code(r"""
+# Data cleaning: mengisi missing value dan menghapus duplikat waktu
+df_clean = df_raw.copy()
+missing_before = df_clean.groupby('Commodity')['Price'].apply(lambda x: x.isnull().sum())
+print('Missing values sebelum cleaning per komoditas:')
+print(missing_before)
+
+df_clean['Price'] = df_clean.groupby('Commodity')['Price'].transform(lambda x: x.ffill().bfill())
+
+before_n = len(df_clean)
+df_clean = df_clean.drop_duplicates(subset=['Commodity', 'Date'], keep='first')
+df_clean = df_clean.sort_values(['Commodity', 'Date']).reset_index(drop=True)
+
+print(f'\nMissing values setelah cleaning : {df_clean["Price"].isnull().sum()}')
+print(f'Duplikat dihapus                : {before_n - len(df_clean)}')
+print(f'Harga negatif/nol                : {(df_clean["Price"] <= 0).sum()}')
+
+df_clean.to_csv(os.path.join(PROCESSED_DIR, 'cleaned_data.csv'), index=False)
+print('\nDataset bersih disimpan -> data/processed/cleaned_data.csv')
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.4 Feature Engineering
+
+Fitur yang digunakan pada penelitian ini terdiri dari **14 fitur univariat** (harga,
+lag, moving average, exponential moving average, dan representasi periodisitas waktu)
+ditambah **1 fitur multivariat (`Pair_Price`)**, sehingga total **15 fitur** per
+komoditas.
+
+| No | Fitur     | Keterangan                                   |
+|----|-----------|-----------------------------------------------|
+| 1  | Price     | Harga asli (juga menjadi target prediksi)      |
+| 2  | Lag_1     | Harga 1 hari sebelumnya                        |
+| 3  | Lag_3     | Harga 3 hari sebelumnya                        |
+| 4  | Lag_7     | Harga 7 hari sebelumnya                        |
+| 5  | Lag_14    | Harga 14 hari sebelumnya                       |
+| 6  | Lag_30    | Harga 30 hari sebelumnya                       |
+| 7  | MA_7      | Moving Average 7 hari                          |
+| 8  | MA_14     | Moving Average 14 hari                         |
+| 9  | MA_30     | Moving Average 30 hari                         |
+| 10 | EMA_7     | Exponential Moving Average 7 hari              |
+| 11 | EMA_14    | Exponential Moving Average 14 hari             |
+| 12 | EMA_30    | Exponential Moving Average 30 hari             |
+| 13 | sin(Day)  | Representasi periodisitas harian (sin)         |
+| 14 | cos(Day)  | Representasi periodisitas harian (cos)         |
+| 15 | Pair_Price| Harga komoditas berkorelasi tertinggi (multivariat) |
+
+`Pair_Price` dipertahankan sebagai fitur multivariat sesuai implementasi sebelumnya:
+untuk setiap komoditas dipilih satu komoditas pasangan dengan korelasi harga tertinggi
+(dihitung hanya dari periode *training* agar tidak terjadi *data leakage*).""")
+
+code(r"""
+df_feat_base = pd.read_csv(os.path.join(PROCESSED_DIR, 'cleaned_data.csv'))
+df_feat_base['Date'] = pd.to_datetime(df_feat_base['Date'])
+df_feat_base = df_feat_base.sort_values(['Commodity', 'Date']).reset_index(drop=True)
+
+
+def create_features(group: pd.DataFrame) -> pd.DataFrame:
+    \"\"\"Membuat fitur lag, moving average, EMA, dan periodisitas waktu.\"\"\"
+    group = group.sort_values('Date').copy()
+
+    # Lag features
+    for lag in [1, 3, 7, 14, 30]:
+        group[f'Lag_{lag}'] = group['Price'].shift(lag)
+
+    # Moving Average
+    for window in [7, 14, 30]:
+        group[f'MA_{window}'] = group['Price'].rolling(window=window).mean()
+
+    # Exponential Moving Average
+    for span in [7, 14, 30]:
+        group[f'EMA_{span}'] = group['Price'].ewm(span=span, adjust=False).mean()
+
+    # Periodisitas waktu (hari dalam setahun)
+    day_of_year = group['Date'].dt.dayofyear
+    group['sin_Day'] = np.sin(2 * np.pi * day_of_year / 365.25)
+    group['cos_Day'] = np.cos(2 * np.pi * day_of_year / 365.25)
+
+    return group
+
+
+frames = [create_features(df_feat_base[df_feat_base['Commodity'] == c].copy())
+          for c in COMMODITIES]
+df_feat = pd.concat(frames, ignore_index=True)
+
+print(f'Shape setelah fitur univariat: {df_feat.shape}')
+print(f'Kolom: {df_feat.columns.tolist()}')
+""")
+
+code(r"""
+# Fitur multivariat Pair_Price -- korelasi dihitung hanya dari porsi TRAIN
+wide_price = df_feat_base.pivot_table(index='Date', columns='Commodity', values='Price').sort_index()
+
+n_dates = len(wide_price)
+train_cutoff_idx = int(n_dates * TRAIN_RATIO)
+train_cutoff_date = wide_price.index[train_cutoff_idx - 1]
+print(f'Korelasi dihitung dari awal periode s.d. {train_cutoff_date.date()} '
+      f'({train_cutoff_idx}/{n_dates} hari = porsi TRAIN saja)')
+
+corr_train_only = wide_price.loc[:train_cutoff_date].corr()
+
+best_pair = {}
+for c in COMMODITIES:
+    corr_others = corr_train_only[c].drop(index=c)
+    best_pair[c] = corr_others.idxmax()
+
+print('\nPasangan komoditas terpilih (korelasi dari periode training):')
+for c, p in best_pair.items():
+    r = corr_train_only.loc[c, p]
+    print(f'  {c:<14s} <-> {p:<14s}  (r = {r:+.3f})')
+
+
+def get_pair_price(row):
+    return wide_price.at[row['Date'], best_pair[row['Commodity']]]
+
+
+df_feat['Pair_Price'] = df_feat.apply(get_pair_price, axis=1)
+
+FEATURE_COLS = ['Price', 'Lag_1', 'Lag_3', 'Lag_7', 'Lag_14', 'Lag_30',
+                'MA_7', 'MA_14', 'MA_30', 'EMA_7', 'EMA_14', 'EMA_30',
+                'sin_Day', 'cos_Day', 'Pair_Price']
+TARGET_COL = 'Price'
+
+print(f'\nTotal fitur akhir: {len(FEATURE_COLS)}')
+print(FEATURE_COLS)
+""")
+
+code(r"""
+# Membuang baris dengan NaN akibat lag/MA (30 hari pertama per komoditas)
+print('Missing values per kolom sebelum drop:')
+print(df_feat[FEATURE_COLS].isnull().sum())
+
+df_feat = df_feat.dropna(subset=FEATURE_COLS).reset_index(drop=True)
+print(f'\nShape setelah drop NaN: {df_feat.shape}')
+
+df_feat.to_csv(os.path.join(PROCESSED_DIR, 'featured_data.csv'), index=False)
+print('Dataset dengan 15 fitur disimpan -> data/processed/featured_data.csv')
+df_feat[['Commodity', 'Date'] + FEATURE_COLS].head()
+""")
+
+code(r"""
+# Sliding window + pembagian dataset time-based (Train/Val/Test), tanpa shuffle
+def create_sliding_windows(data, input_window, output_window):
+    X, y = [], []
+    total_window = input_window + output_window
+    for i in range(len(data) - total_window + 1):
+        X.append(data[i: i + input_window])
+        y.append(data[i + input_window: i + total_window, 0])   # kolom 0 = Price
+    return np.array(X), np.array(y)
+
+
+def time_based_split(X, y, train_ratio, val_ratio):
+    n = len(X)
+    train_end = int(n * train_ratio)
+    val_end = int(n * (train_ratio + val_ratio))
+    return (X[:train_end], y[:train_end],
+            X[train_end:val_end], y[train_end:val_end],
+            X[val_end:], y[val_end:])
+
+
+all_data, scalers = {}, {}
+
+for c in COMMODITIES:
+    data = df_feat[df_feat['Commodity'] == c].sort_values('Date').copy()
+    features = data[FEATURE_COLS].values
+
+    n = len(features)
+    train_end = int(n * TRAIN_RATIO)
+
+    # Scaler difit HANYA pada porsi train untuk mencegah data leakage
+    scaler = MinMaxScaler(feature_range=(0, 1))
+    scaler.fit(features[:train_end])
+    scaled = scaler.transform(features)
+    scalers[c] = scaler
+
+    X, y = create_sliding_windows(scaled, INPUT_WINDOW, OUTPUT_WINDOW)
+    X_tr, y_tr, X_va, y_va, X_te, y_te = time_based_split(X, y, TRAIN_RATIO, VAL_RATIO)
+
+    all_data[c] = dict(X_train=X_tr, y_train=y_tr, X_val=X_va, y_val=y_va, X_test=X_te, y_test=y_te)
+    print(f'{c:<14s}: Train={X_tr.shape}, Val={X_va.shape}, Test={X_te.shape}')
+
+NUM_FEATURES = len(FEATURE_COLS)
+print(f'\nJumlah fitur (NUM_FEATURES): {NUM_FEATURES}')
+""")
+
+code(r"""
+# Simpan hasil data preparation
+for c in COMMODITIES:
+    d = all_data[c]
+    safe = c.replace(' ', '_').lower()
+    np.savez(os.path.join(PROCESSED_DIR, f'{safe}_prepared.npz'),
+              X_train=d['X_train'], y_train=d['y_train'],
+              X_val=d['X_val'], y_val=d['y_val'],
+              X_test=d['X_test'], y_test=d['y_test'])
+
+with open(os.path.join(PROCESSED_DIR, 'scalers.pkl'), 'wb') as f:
+    pickle.dump(scalers, f)
+
+data_config = dict(feature_cols=FEATURE_COLS, target_col=TARGET_COL,
+                    input_window=INPUT_WINDOW, output_window=OUTPUT_WINDOW,
+                    train_ratio=TRAIN_RATIO, val_ratio=VAL_RATIO, test_ratio=TEST_RATIO,
+                    num_features=NUM_FEATURES, commodities=COMMODITIES, best_pair=best_pair)
+with open(os.path.join(PROCESSED_DIR, 'config.pkl'), 'wb') as f:
+    pickle.dump(data_config, f)
+
+print('RINGKASAN DATA PREPARATION')
+print(f'  Jumlah komoditas : {len(COMMODITIES)}')
+print(f'  Jumlah fitur     : {NUM_FEATURES}')
+print(f'  Split            : {TRAIN_RATIO:.0%} / {VAL_RATIO:.0%} / {TEST_RATIO:.0%} (time-based, tanpa shuffle)')
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.5 TCN Baseline
+
+Arsitektur **Temporal Convolutional Network (TCN)** dibangun menggunakan *causal
+dilated convolution* dengan koneksi residual pada setiap blok, mengikuti arsitektur
+TCN standar. Model baseline dilatih menggunakan hyperparameter default (belum
+dioptimasi) sebagai titik pembanding sebelum tahap *Bayesian Optimization*.""")
+
+code(r"""
+class CausalConv1d(nn.Module):
+    \"\"\"1D convolution kausal: output pada waktu t hanya bergantung pada input t' <= t.\"\"\"
+    def __init__(self, in_channels, out_channels, kernel_size, dilation=1):
+        super().__init__()
+        self.padding = (kernel_size - 1) * dilation
+        self.conv = nn.Conv1d(in_channels, out_channels, kernel_size,
+                               padding=self.padding, dilation=dilation)
+
+    def forward(self, x):
+        out = self.conv(x)
+        return out[:, :, :x.size(2)]
+
+
+class TCNBlock(nn.Module):
+    \"\"\"Blok residual TCN: dua causal conv + batch norm + dropout + koneksi residual.\"\"\"
+    def __init__(self, in_channels, out_channels, kernel_size, dilation, dropout=0.2):
+        super().__init__()
+        self.conv1 = CausalConv1d(in_channels, out_channels, kernel_size, dilation)
+        self.conv2 = CausalConv1d(out_channels, out_channels, kernel_size, dilation)
+        self.bn1 = nn.BatchNorm1d(out_channels)
+        self.bn2 = nn.BatchNorm1d(out_channels)
+        self.relu = nn.ReLU()
+        self.dropout = nn.Dropout(dropout)
+        self.residual = (nn.Conv1d(in_channels, out_channels, 1)
+                          if in_channels != out_channels else nn.Identity())
+
+    def forward(self, x):
+        res = self.residual(x)
+        out = self.dropout(self.relu(self.bn1(self.conv1(x))))
+        out = self.dropout(self.relu(self.bn2(self.conv2(out))))
+        return self.relu(out + res)
+
+
+class TCNModel(nn.Module):
+    \"\"\"Stack TCNBlock dengan dilation eksponensial (1, 2, 4, ...) + fully connected head.\"\"\"
+    def __init__(self, num_features, output_window, num_filters=64, kernel_size=3,
+                 num_layers=3, dropout=0.2):
+        super().__init__()
+        layers, in_ch = [], num_features
+        for i in range(num_layers):
+            layers.append(TCNBlock(in_ch, num_filters, kernel_size, dilation=2 ** i, dropout=dropout))
+            in_ch = num_filters
+        self.tcn = nn.Sequential(*layers)
+        self.fc = nn.Linear(num_filters, output_window)
+
+    def forward(self, x):
+        x = x.permute(0, 2, 1)          # (batch, features, seq_len)
+        out = self.tcn(x)
+        return self.fc(out[:, :, -1])   # ambil representasi pada langkah waktu terakhir
+
+
+TCN_DEFAULT = {'num_filters': 64, 'kernel_size': 3, 'num_layers': 3, 'dropout': 0.2}
+
+_test_model = TCNModel(NUM_FEATURES, OUTPUT_WINDOW, **TCN_DEFAULT)
+_x = torch.randn(2, INPUT_WINDOW, NUM_FEATURES)
+n_params = sum(p.numel() for p in _test_model.parameters())
+print('Output shape TCN  :', _test_model(_x).shape)
+print(f'Jumlah parameter  : {n_params:,}')
+print(f'Konfigurasi default: {TCN_DEFAULT}')
+""")
+
+code(r"""
+def train_model(model, X_train, y_train, X_val, y_val,
+                 epochs=100, batch_size=32, lr=0.001, patience=15, verbose=True):
+    \"\"\"Loop training standar dengan early stopping berbasis validation loss.\"\"\"
+    model = model.to(device)
+    criterion = nn.MSELoss()
+    optimizer = optim.Adam(model.parameters(), lr=lr)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=5, factor=0.5)
+
+    train_loader = DataLoader(TensorDataset(X_train.to(device), y_train.to(device)),
+                               batch_size=batch_size, shuffle=True)
+    X_val_d, y_val_d = X_val.to(device), y_val.to(device)
+
+    best_val_loss, best_state, no_improve = float('inf'), None, 0
+    history = {'train_loss': [], 'val_loss': []}
+
+    for epoch in range(epochs):
+        model.train()
+        losses = []
+        for Xb, yb in train_loader:
+            optimizer.zero_grad()
+            loss = criterion(model(Xb), yb)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            losses.append(loss.item())
+
+        model.eval()
+        with torch.no_grad():
+            val_loss = criterion(model(X_val_d), y_val_d).item()
+
+        history['train_loss'].append(np.mean(losses))
+        history['val_loss'].append(val_loss)
+        scheduler.step(val_loss)
+
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            best_state = {k: v.clone() for k, v in model.state_dict().items()}
+            no_improve = 0
+        else:
+            no_improve += 1
+
+        if verbose and (epoch + 1) % 20 == 0:
+            print(f'  Epoch {epoch+1}/{epochs} - Train: {np.mean(losses):.6f}, Val: {val_loss:.6f}')
+        if no_improve >= patience:
+            if verbose:
+                print(f'  Early stopping at epoch {epoch+1}')
+            break
+
+    model.load_state_dict(best_state)
+    return model, history, best_val_loss
+
+
+print('Fungsi train_model (baseline) siap digunakan.')
+""")
+
+code(r"""
+TRAIN_PARAMS_BASELINE = {'epochs': BASE_EPOCHS, 'batch_size': 32, 'lr': 0.001, 'patience': PATIENCE}
+
+baseline_models, baseline_histories, baseline_val_losses = {}, {}, {}
+
+for c in COMMODITIES:
+    print(f'\n{"="*60}\nTCN Baseline - {c}\n{"="*60}')
+    d = all_data[c]
+    X_train, y_train = torch.FloatTensor(d['X_train']), torch.FloatTensor(d['y_train'])
+    X_val, y_val = torch.FloatTensor(d['X_val']), torch.FloatTensor(d['y_val'])
+
+    model, history, val_loss = train_model(
+        TCNModel(NUM_FEATURES, OUTPUT_WINDOW, **TCN_DEFAULT),
+        X_train, y_train, X_val, y_val, **TRAIN_PARAMS_BASELINE)
+
+    safe = c.replace(' ', '_').lower()
+    torch.save(model.state_dict(), os.path.join(BASELINE_DIR, f'tcn_baseline_{safe}.pth'))
+
+    baseline_models[c] = model
+    baseline_histories[c] = history
+    baseline_val_losses[c] = val_loss
+
+with open(os.path.join(BASELINE_DIR, 'baseline_val_losses.json'), 'w') as f:
+    json.dump(baseline_val_losses, f, indent=2)
+with open(os.path.join(BASELINE_DIR, 'baseline_params.json'), 'w') as f:
+    json.dump({'tcn': TCN_DEFAULT, 'train': TRAIN_PARAMS_BASELINE}, f, indent=2)
+
+print('\nSemua model TCN Baseline selesai dilatih dan disimpan ke results/baseline.')
+""")
+
+code(r"""
+# Visualisasi training & validation loss - TCN Baseline
+fig, axes = plt.subplots(5, 2, figsize=(16, 18))
+axes = axes.flatten()
+for i, c in enumerate(COMMODITIES):
+    h = baseline_histories[c]
+    axes[i].plot(h['train_loss'], label='Training Loss', color='#3498db')
+    axes[i].plot(h['val_loss'], label='Validation Loss', color='#e74c3c')
+    axes[i].set_title(f'{c} (TCN Baseline)', fontweight='bold', fontsize=10)
+    axes[i].set_xlabel('Epoch')
+    axes[i].set_ylabel('MSE Loss (scaled)')
+    axes[i].legend(fontsize=8)
+plt.suptitle('Kurva Training & Validation Loss - TCN Baseline', fontweight='bold', fontsize=15, y=1.01)
+plt.tight_layout()
+plt.savefig(os.path.join(BASELINE_DIR, 'loss_curve_baseline.png'), dpi=200, bbox_inches='tight')
+plt.show()
+""")
+
+code(r"""
+def inverse_transform_price(scaled_values, scaler):
+    \"\"\"Mengembalikan nilai Price (kolom ke-0) dari hasil scaling ke skala asli (Rupiah).\"\"\"
+    n = len(scaled_values.flatten())
+    dummy = np.zeros((n, scaler.n_features_in_))
+    dummy[:, 0] = scaled_values.flatten()
+    return scaler.inverse_transform(dummy)[:, 0].reshape(scaled_values.shape)
+
+
+def calculate_metrics(y_true, y_pred):
+    mae = np.mean(np.abs(y_true - y_pred))
+    rmse = np.sqrt(np.mean((y_true - y_pred) ** 2))
+    mask = y_true != 0
+    mape = np.mean(np.abs((y_true[mask] - y_pred[mask]) / y_true[mask])) * 100
+    r2 = r2_score(y_true.flatten(), y_pred.flatten())
+    return {'RMSE': rmse, 'MAE': mae, 'MAPE': mape, 'R2': r2}
+
+
+def predict(model, X):
+    model.eval()
+    model = model.to(device)
+    with torch.no_grad():
+        return model(X.to(device)).cpu().numpy()
+
+
+print('Fungsi evaluasi (RMSE, MAE, MAPE, R2) siap digunakan.')
+""")
+
+code(r"""
+# Evaluasi TCN Baseline pada Test Set
+baseline_results, baseline_predictions = [], {}
+
+for c in COMMODITIES:
+    d = all_data[c]
+    X_test = torch.FloatTensor(d['X_test'])
+    y_test_real = inverse_transform_price(d['y_test'], scalers[c])
+
+    pred_scaled = predict(baseline_models[c], X_test)
+    pred_real = inverse_transform_price(pred_scaled, scalers[c])
+
+    metrics = calculate_metrics(y_test_real, pred_real)
+    baseline_results.append({'Commodity': c, 'Model': 'TCN Baseline', **metrics})
+    baseline_predictions[c] = {'y_actual': y_test_real, 'y_pred': pred_real}
+
+    print(f'{c:<14s}: RMSE={metrics["RMSE"]:,.0f}  MAE={metrics["MAE"]:,.0f}  '
+          f'MAPE={metrics["MAPE"]:.2f}%  R2={metrics["R2"]:.4f}')
+
+baseline_results_df = pd.DataFrame(baseline_results).round(4)
+baseline_results_df.to_csv(os.path.join(BASELINE_DIR, 'baseline_evaluation.csv'), index=False)
+with open(os.path.join(BASELINE_DIR, 'baseline_predictions.pkl'), 'wb') as f:
+    pickle.dump(baseline_predictions, f)
+
+print('\n=== HASIL EVALUASI TCN BASELINE (TEST SET) ===')
+baseline_results_df
+""")
+
+code(r"""
+# Visualisasi Actual vs Prediction - TCN Baseline
+fig, axes = plt.subplots(5, 2, figsize=(16, 18))
+axes = axes.flatten()
+for i, c in enumerate(COMMODITIES):
+    preds = baseline_predictions[c]
+    actual_avg = preds['y_actual'].mean(axis=1)
+    pred_avg = preds['y_pred'].mean(axis=1)
+    axes[i].plot(actual_avg, label='Aktual', color='black', linewidth=1.6)
+    axes[i].plot(pred_avg, label='Prediksi (TCN Baseline)', color='#e74c3c', linewidth=1.2, alpha=0.85)
+    axes[i].set_title(c, fontweight='bold', fontsize=10)
+    axes[i].set_xlabel('Sample Index (Test Set)')
+    axes[i].set_ylabel('Harga (Rp)')
+    axes[i].legend(fontsize=8)
+plt.suptitle('Actual vs Prediction - TCN Baseline', fontweight='bold', fontsize=15, y=1.01)
+plt.tight_layout()
+plt.savefig(os.path.join(BASELINE_DIR, 'actual_vs_prediction_baseline.png'), dpi=200, bbox_inches='tight')
+plt.show()
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.6 Optimasi Hyperparameter Menggunakan Optuna
+
+Optimasi hyperparameter dilakukan menggunakan **Bayesian Optimization (Optuna, TPE
+Sampler)** dengan ketentuan metodologis berikut:
+
+1. *Objective function* menggunakan **Validation Loss**.
+2. **Test Set sama sekali tidak digunakan** selama proses tuning.
+3. Setiap trial menerapkan **Early Stopping**.
+4. Validation loss setiap trial dicatat dalam *Optuna study*.
+5. Digunakan **MedianPruner** untuk menghentikan trial yang tidak menjanjikan lebih awal.
+6. Setelah seluruh trial selesai, diambil kombinasi hyperparameter terbaik.
+7. Model kemudian **dilatih ulang (retrain)** menggunakan hyperparameter terbaik.
+8. Evaluasi akhir hanya dilakukan pada **Test Set** (Bagian 4.7).
+
+**Search space:**
+
+| Hyperparameter | Search Space              |
+|-----------------|---------------------------|
+| Num Filters     | {32, 64, 128}              |
+| Kernel Size     | {3, 5, 7}                  |
+| Num Layers      | {2, 3, 4}                  |
+| Dropout         | 0.10 - 0.40                |
+| Learning Rate   | 1e-4 - 1e-2 (log)          |
+| Batch Size      | {16, 32}                   |
+| Weight Decay    | 1e-6 - 1e-3 (log, opsional) |""")
+
+code(r"""
+def objective_train(model, X_train, y_train, X_val, y_val, trial,
+                     lr, batch_size, weight_decay=0.0,
+                     epochs=60, patience=10):
+    \"\"\"Training ringkas untuk objective function Optuna, dilengkapi reporting untuk pruning.\"\"\"
+    model = model.to(device)
+    criterion = nn.MSELoss()
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    train_loader = DataLoader(TensorDataset(X_train.to(device), y_train.to(device)),
+                               batch_size=batch_size, shuffle=True)
+    X_val_d, y_val_d = X_val.to(device), y_val.to(device)
+
+    best_val, no_improve = float('inf'), 0
+    for epoch in range(epochs):
+        model.train()
+        for Xb, yb in train_loader:
+            optimizer.zero_grad()
+            loss = criterion(model(Xb), yb)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+
+        model.eval()
+        with torch.no_grad():
+            val_loss = criterion(model(X_val_d), y_val_d).item()
+
+        trial.report(val_loss, epoch)
+        if trial.should_prune():
+            raise optuna.TrialPruned()
+
+        if val_loss < best_val:
+            best_val, no_improve = val_loss, 0
+        else:
+            no_improve += 1
+        if no_improve >= patience:
+            break
+
+    return best_val
+
+
+print('Fungsi objective_train (dengan dukungan MedianPruner) siap digunakan.')
+""")
+
+code(r"""
+best_tcn_params = {}
+optuna_studies = {}
+
+for idx, c in enumerate(COMMODITIES):
+    d = all_data[c]
+    X_train, y_train = torch.FloatTensor(d['X_train']), torch.FloatTensor(d['y_train'])
+    X_val, y_val = torch.FloatTensor(d['X_val']), torch.FloatTensor(d['y_val'])
+    commodity_seed = RANDOM_SEED + idx
+
+    def tcn_objective(trial):
+        params = {
+            'num_filters': trial.suggest_categorical('num_filters', [32, 64, 128]),
+            'kernel_size': trial.suggest_categorical('kernel_size', [3, 5, 7]),
+            'num_layers': trial.suggest_categorical('num_layers', [2, 3, 4]),
+            'dropout': trial.suggest_float('dropout', 0.10, 0.40),
+        }
+        lr = trial.suggest_float('learning_rate', 1e-4, 1e-2, log=True)
+        batch_size = trial.suggest_categorical('batch_size', [16, 32])
+        weight_decay = trial.suggest_float('weight_decay', 1e-6, 1e-3, log=True)
+
+        model = TCNModel(NUM_FEATURES, OUTPUT_WINDOW, **params)
+        return objective_train(model, X_train, y_train, X_val, y_val, trial,
+                                lr=lr, batch_size=batch_size, weight_decay=weight_decay)
+
+    study = optuna.create_study(
+        direction='minimize',
+        sampler=TPESampler(seed=commodity_seed),
+        pruner=MedianPruner(n_startup_trials=5, n_warmup_steps=10),
+        study_name=f'tcn_{c}',
+    )
+    study.optimize(tcn_objective, n_trials=N_TRIALS, show_progress_bar=False)
+
+    best_tcn_params[c] = study.best_params
+    optuna_studies[c] = study
+    n_pruned = sum(1 for t in study.trials if t.state == optuna.trial.TrialState.PRUNED)
+    print(f'[{c}] best_val_loss={study.best_value:.6f} | pruned={n_pruned}/{N_TRIALS} | params={study.best_params}')
+""")
+
+code(r"""
+with open(os.path.join(OPTUNA_DIR, 'best_hyperparams.pkl'), 'wb') as f:
+    pickle.dump(best_tcn_params, f)
+
+
+def _to_jsonable(params_dict):
+    return {k: {kk: (float(vv) if isinstance(vv, (np.floating, np.integer)) else vv)
+                for kk, vv in v.items()} for k, v in params_dict.items()}
+
+
+with open(os.path.join(OPTUNA_DIR, 'best_hyperparams.json'), 'w') as f:
+    json.dump(_to_jsonable(best_tcn_params), f, indent=2)
+
+print('Hasil optimasi hyperparameter (Optuna) disimpan ke results/optuna.')
+pd.DataFrame(best_tcn_params).T
+""")
+
+code(r"""
+# Visualisasi Optuna: Optimization History, Hyperparameter Importance,
+# Parallel Coordinate Plot, dan Slice Plot untuk tiap komoditas
+import optuna.visualization.matplotlib as opt_vis
+
+for c in COMMODITIES:
+    study = optuna_studies[c]
+    safe = c.replace(' ', '_').lower()
+
+    try:
+        ax = opt_vis.plot_optimization_history(study)
+        ax.set_title(f'Optimization History - {c}', fontweight='bold')
+        plt.tight_layout()
+        plt.savefig(os.path.join(OPTUNA_DIR, f'{safe}_optimization_history.png'), dpi=200, bbox_inches='tight')
+        plt.close()
+
+        ax = opt_vis.plot_param_importances(study)
+        ax.set_title(f'Hyperparameter Importance - {c}', fontweight='bold')
+        plt.tight_layout()
+        plt.savefig(os.path.join(OPTUNA_DIR, f'{safe}_param_importance.png'), dpi=200, bbox_inches='tight')
+        plt.close()
+
+        ax = opt_vis.plot_parallel_coordinate(study)
+        plt.tight_layout()
+        plt.savefig(os.path.join(OPTUNA_DIR, f'{safe}_parallel_coordinate.png'), dpi=200, bbox_inches='tight')
+        plt.close()
+
+        ax = opt_vis.plot_slice(study)
+        plt.tight_layout()
+        plt.savefig(os.path.join(OPTUNA_DIR, f'{safe}_slice_plot.png'), dpi=200, bbox_inches='tight')
+        plt.close()
+
+    except Exception as e:
+        print(f'[{c}] Visualisasi Optuna dilewati: {e}')
+
+print('Visualisasi Optuna (Optimization History, Param Importance, Parallel Coordinate, Slice Plot)')
+print('disimpan ke results/optuna untuk setiap komoditas.')
+""")
+
+# ------------------------------------------------------------------
+md("## 4.7 TCN Setelah Optimasi Hyperparameter")
+
+code(r"""
+def train_final(model, X_train, y_train, X_val, y_val,
+                 epochs=150, batch_size=32, lr=0.001, weight_decay=0.0,
+                 patience=20, verbose=True):
+    \"\"\"Retraining model dengan hyperparameter terbaik hasil Optuna.
+    Early stopping tetap berbasis validation loss (Train dan Val tidak digabung
+    agar konsisten dengan metodologi: evaluasi akhir hanya pada Test Set).\"\"\"
+    model = model.to(device)
+    criterion = nn.MSELoss()
+    optimizer = optim.Adam(model.parameters(), lr=lr, weight_decay=weight_decay)
+    scheduler = optim.lr_scheduler.ReduceLROnPlateau(optimizer, patience=7, factor=0.5)
+
+    train_loader = DataLoader(TensorDataset(X_train.to(device), y_train.to(device)),
+                               batch_size=batch_size, shuffle=True)
+    X_val_d, y_val_d = X_val.to(device), y_val.to(device)
+
+    best_val_loss, best_state, no_improve = float('inf'), None, 0
+    history = {'train_loss': [], 'val_loss': []}
+
+    for epoch in range(epochs):
+        model.train()
+        losses = []
+        for Xb, yb in train_loader:
+            optimizer.zero_grad()
+            loss = criterion(model(Xb), yb)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            optimizer.step()
+            losses.append(loss.item())
+
+        model.eval()
+        with torch.no_grad():
+            val_loss = criterion(model(X_val_d), y_val_d).item()
+
+        history['train_loss'].append(np.mean(losses))
+        history['val_loss'].append(val_loss)
+        scheduler.step(val_loss)
+
+        if val_loss < best_val_loss:
+            best_val_loss = val_loss
+            best_state = {k: v.clone() for k, v in model.state_dict().items()}
+            no_improve = 0
+        else:
+            no_improve += 1
+
+        if verbose and (epoch + 1) % 30 == 0:
+            print(f'  Epoch {epoch+1}/{epochs} - Train: {np.mean(losses):.6f}, Val: {val_loss:.6f}')
+        if no_improve >= patience:
+            if verbose:
+                print(f'  Early stopping at epoch {epoch+1}')
+            break
+
+    model.load_state_dict(best_state)
+    return model, history
+
+
+optimized_models, optimized_histories = {}, {}
+
+for c in COMMODITIES:
+    print(f'\n{"="*60}\nTCN Optimized - {c}\n{"="*60}')
+    d = all_data[c]
+    X_train, y_train = torch.FloatTensor(d['X_train']), torch.FloatTensor(d['y_train'])
+    X_val, y_val = torch.FloatTensor(d['X_val']), torch.FloatTensor(d['y_val'])
+
+    params = best_tcn_params[c].copy()
+    lr = params.pop('learning_rate')
+    batch_size = params.pop('batch_size')
+    weight_decay = params.pop('weight_decay', 0.0)
+
+    print(f'Konfigurasi terbaik: {params}, lr={lr:.6f}, batch_size={batch_size}, weight_decay={weight_decay:.2e}')
+
+    model, history = train_final(
+        TCNModel(NUM_FEATURES, OUTPUT_WINDOW, **params),
+        X_train, y_train, X_val, y_val,
+        epochs=FINAL_EPOCHS, batch_size=batch_size, lr=lr,
+        weight_decay=weight_decay, patience=PATIENCE)
+
+    safe = c.replace(' ', '_').lower()
+    torch.save(model.state_dict(), os.path.join(OPTIMIZED_DIR, f'tcn_optimized_{safe}.pth'))
+
+    optimized_models[c] = model
+    optimized_histories[c] = history
+
+with open(os.path.join(OPTIMIZED_DIR, 'optimized_final_config.json'), 'w') as f:
+    json.dump(_to_jsonable(best_tcn_params), f, indent=2)
+
+print('\nSemua model TCN Optimized selesai dilatih dan disimpan ke results/optimized.')
+""")
+
+code(r"""
+# Visualisasi training & validation loss - TCN Optimized
+fig, axes = plt.subplots(5, 2, figsize=(16, 18))
+axes = axes.flatten()
+for i, c in enumerate(COMMODITIES):
+    h = optimized_histories[c]
+    axes[i].plot(h['train_loss'], label='Training Loss', color='#27ae60')
+    axes[i].plot(h['val_loss'], label='Validation Loss', color='#e67e22')
+    axes[i].set_title(f'{c} (TCN Optimized)', fontweight='bold', fontsize=10)
+    axes[i].set_xlabel('Epoch')
+    axes[i].set_ylabel('MSE Loss (scaled)')
+    axes[i].legend(fontsize=8)
+plt.suptitle('Kurva Training & Validation Loss - TCN Optimized', fontweight='bold', fontsize=15, y=1.01)
+plt.tight_layout()
+plt.savefig(os.path.join(OPTIMIZED_DIR, 'loss_curve_optimized.png'), dpi=200, bbox_inches='tight')
+plt.show()
+""")
+
+code(r"""
+# Evaluasi TCN Optimized pada Test Set
+optimized_results, optimized_predictions = [], {}
+
+for c in COMMODITIES:
+    d = all_data[c]
+    X_test = torch.FloatTensor(d['X_test'])
+    y_test_real = inverse_transform_price(d['y_test'], scalers[c])
+
+    pred_scaled = predict(optimized_models[c], X_test)
+    pred_real = inverse_transform_price(pred_scaled, scalers[c])
+
+    metrics = calculate_metrics(y_test_real, pred_real)
+    optimized_results.append({'Commodity': c, 'Model': 'TCN Optimized', **metrics})
+    optimized_predictions[c] = {'y_actual': y_test_real, 'y_pred': pred_real}
+
+    print(f'{c:<14s}: RMSE={metrics["RMSE"]:,.0f}  MAE={metrics["MAE"]:,.0f}  '
+          f'MAPE={metrics["MAPE"]:.2f}%  R2={metrics["R2"]:.4f}')
+
+optimized_results_df = pd.DataFrame(optimized_results).round(4)
+optimized_results_df.to_csv(os.path.join(OPTIMIZED_DIR, 'optimized_evaluation.csv'), index=False)
+with open(os.path.join(OPTIMIZED_DIR, 'optimized_predictions.pkl'), 'wb') as f:
+    pickle.dump(optimized_predictions, f)
+
+print('\n=== HASIL EVALUASI TCN OPTIMIZED (TEST SET) ===')
+optimized_results_df
+""")
+
+code(r"""
+# Visualisasi Actual vs Prediction - TCN Optimized
+fig, axes = plt.subplots(5, 2, figsize=(16, 18))
+axes = axes.flatten()
+for i, c in enumerate(COMMODITIES):
+    preds = optimized_predictions[c]
+    actual_avg = preds['y_actual'].mean(axis=1)
+    pred_avg = preds['y_pred'].mean(axis=1)
+    axes[i].plot(actual_avg, label='Aktual', color='black', linewidth=1.6)
+    axes[i].plot(pred_avg, label='Prediksi (TCN Optimized)', color='#27ae60', linewidth=1.2, alpha=0.85)
+    axes[i].set_title(c, fontweight='bold', fontsize=10)
+    axes[i].set_xlabel('Sample Index (Test Set)')
+    axes[i].set_ylabel('Harga (Rp)')
+    axes[i].legend(fontsize=8)
+plt.suptitle('Actual vs Prediction - TCN Optimized', fontweight='bold', fontsize=15, y=1.01)
+plt.tight_layout()
+plt.savefig(os.path.join(OPTIMIZED_DIR, 'actual_vs_prediction_optimized.png'), dpi=200, bbox_inches='tight')
+plt.show()
+""")
+
+# ------------------------------------------------------------------
+md("## 4.8 Perbandingan Baseline dan Optimized")
+
+code(r"""
+comparison_df = pd.concat([baseline_results_df, optimized_results_df], ignore_index=True)
+comparison_df.to_csv(os.path.join(EVALUATION_DIR, 'comparison_baseline_vs_optimized.csv'), index=False)
+
+# Tabel ringkasan RMSE, MAE, MAPE, R2 (rata-rata seluruh komoditas)
+summary_table = comparison_df.groupby('Model')[['RMSE', 'MAE', 'MAPE', 'R2']].mean().round(4)
+summary_table = summary_table.reindex(['TCN Baseline', 'TCN Optimized'])
+summary_table.to_csv(os.path.join(EVALUATION_DIR, 'summary_table.csv'))
+
+print('=== TABEL PERBANDINGAN RATA-RATA (SELURUH KOMODITAS) ===')
+summary_table
+""")
+
+code(r"""
+# Bar chart perbandingan RMSE, MAE, MAPE, R2
+fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+metrics_list = ['RMSE', 'MAE', 'MAPE', 'R2']
+colors = ['#e74c3c', '#27ae60']
+
+for ax, metric in zip(axes.flatten(), metrics_list):
+    summary_table[metric].plot(kind='bar', ax=ax, color=colors, edgecolor='black')
+    ax.set_title(f'Perbandingan {metric} - TCN Baseline vs Optimized', fontweight='bold')
+    ax.set_xlabel('Model')
+    ax.set_ylabel(metric)
+    ax.tick_params(axis='x', rotation=0)
+    for container in ax.containers:
+        ax.bar_label(container, fmt='%.3f', fontsize=9)
+
+plt.tight_layout()
+plt.savefig(os.path.join(EVALUATION_DIR, 'comparison_bar_charts.png'), dpi=200, bbox_inches='tight')
+plt.show()
+
+# Perhitungan persentase peningkatan performa setelah optimasi
+# (RMSE, MAE, MAPE: semakin kecil semakin baik -> peningkatan = penurunan nilai;
+#  R2: semakin besar semakin baik -> peningkatan = kenaikan nilai)
+improvement = {}
+for metric in ['RMSE', 'MAE', 'MAPE']:
+    base_val = summary_table.loc['TCN Baseline', metric]
+    opt_val = summary_table.loc['TCN Optimized', metric]
+    improvement[metric] = (base_val - opt_val) / base_val * 100
+
+r2_base = summary_table.loc['TCN Baseline', 'R2']
+r2_opt = summary_table.loc['TCN Optimized', 'R2']
+improvement['R2'] = (r2_opt - r2_base) / abs(r2_base) * 100 if r2_base != 0 else np.nan
+
+print('Persentase peningkatan performa setelah optimasi hyperparameter (Optuna):')
+for k, v in improvement.items():
+    arrow = 'lebih baik' if v > 0 else 'lebih rendah'
+    print(f'  {k:<6s}: {v:+.2f}% ({arrow} dibanding baseline)')
+
+with open(os.path.join(EVALUATION_DIR, 'improvement_summary.json'), 'w') as f:
+    json.dump(improvement, f, indent=2)
+""")
+
+code(r"""
+# Tabel perbandingan per komoditas (RMSE sebagai contoh, dapat diubah ke MAE/MAPE/R2)
+pivot_comparison = comparison_df.pivot_table(index='Commodity', columns='Model',
+                                              values=['RMSE', 'MAE', 'MAPE', 'R2'])
+pivot_comparison.to_csv(os.path.join(EVALUATION_DIR, 'comparison_per_commodity.csv'))
+print('Tabel perbandingan per komoditas disimpan -> results/evaluation/comparison_per_commodity.csv')
+pivot_comparison
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.9 Penyimpanan Model (Deployment)
+
+Model **TCN Optimized** (hasil akhir setelah *hyperparameter tuning*) disimpan sebagai
+artefak siap-deploy untuk setiap komoditas, meliputi bobot model (`best_model.pt`),
+*scaler*, daftar fitur, konfigurasi arsitektur, dan metadata evaluasi. Pipeline inferensi
+dapat langsung memuat artefak ini tanpa perubahan besar.""")
+
+code(r"""
+deployment_manifest = {}
+
+for c in COMMODITIES:
+    safe = c.replace(' ', '_').lower()
+    commodity_dir = os.path.join(MODEL_DIR, safe)
+    os.makedirs(commodity_dir, exist_ok=True)
+
+    # 1. Bobot model terbaik (TCN Optimized)
+    model_path = os.path.join(commodity_dir, 'best_model.pt')
+    torch.save(optimized_models[c].state_dict(), model_path)
+
+    # 2. Scaler
+    scaler_path = os.path.join(commodity_dir, 'scaler.pkl')
+    with open(scaler_path, 'wb') as f:
+        pickle.dump(scalers[c], f)
+
+    # 3. Daftar fitur
+    feature_path = os.path.join(commodity_dir, 'feature_list.json')
+    with open(feature_path, 'w') as f:
+        json.dump(FEATURE_COLS, f, indent=2)
+
+    # 4. Konfigurasi arsitektur model
+    arch_params = {k: v for k, v in best_tcn_params[c].items()
+                    if k not in ['learning_rate', 'batch_size', 'weight_decay']}
+    config_path = os.path.join(commodity_dir, 'config.json')
+    with open(config_path, 'w') as f:
+        json.dump({
+            'commodity': c,
+            'pair_commodity': best_pair[c],
+            'architecture': arch_params,
+            'input_window': INPUT_WINDOW,
+            'output_window': OUTPUT_WINDOW,
+            'num_features': NUM_FEATURES,
+        }, f, indent=2)
+
+    # 5. Metadata evaluasi
+    metrics_row = optimized_results_df[optimized_results_df['Commodity'] == c].iloc[0].to_dict()
+    metadata_path = os.path.join(commodity_dir, 'metadata.json')
+    with open(metadata_path, 'w') as f:
+        json.dump({
+            'commodity': c,
+            'model_type': 'TCN Optimized',
+            'test_rmse': metrics_row['RMSE'],
+            'test_mae': metrics_row['MAE'],
+            'test_mape': metrics_row['MAPE'],
+            'test_r2': metrics_row['R2'],
+            'trained_on': str(pd.Timestamp.now().date()),
+        }, f, indent=2)
+
+    deployment_manifest[c] = {
+        'best_model': model_path, 'scaler': scaler_path,
+        'feature_list': feature_path, 'config': config_path, 'metadata': metadata_path,
+    }
+    print(f'[{c}] Artefak deployment tersimpan di: {commodity_dir}')
+
+with open(os.path.join(DEPLOYMENT_DIR, 'deployment_manifest.json'), 'w') as f:
+    json.dump(deployment_manifest, f, indent=2)
+
+print('\nSeluruh artefak model (best_model.pt, scaler, feature list, config, metadata)')
+print('telah disimpan ke folder models/ dan siap digunakan pada pipeline inferensi/deployment.')
+""")
+
+# ------------------------------------------------------------------
+md(r"""## 4.10 Kesimpulan Hasil Eksperimen
+
+Ringkasan hasil eksperimen prediksi harga 10 komoditas pangan strategis di Jawa Timur
+menggunakan model **Temporal Convolutional Network (TCN)**:""")
+
+code(r"""
+print('=== RINGKASAN AKHIR EKSPERIMEN ===\n')
+print(f'Jumlah komoditas dievaluasi : {len(COMMODITIES)}')
+print(f'Jumlah fitur                : {NUM_FEATURES}')
+print(f'Input window / Output window: {INPUT_WINDOW} hari / {OUTPUT_WINDOW} hari')
+print(f'Split data (time-based)     : {TRAIN_RATIO:.0%} Train / {VAL_RATIO:.0%} Val / {TEST_RATIO:.0%} Test\n')
+
+print('Rata-rata performa (seluruh komoditas):')
+print(summary_table, '\n')
+
+best_model_overall = summary_table['RMSE'].idxmin()
+print(f'Model dengan RMSE rata-rata terendah : {best_model_overall}')
+print(f'Peningkatan performa setelah optimasi hyperparameter (Optuna):')
+for k, v in improvement.items():
+    print(f'  - {k}: {v:+.2f}%')
+
+print('\nSeluruh model TCN Optimized beserta scaler, daftar fitur, konfigurasi, dan')
+print('metadata telah disimpan pada folder models/ dan siap digunakan pada tahap')
+print('deployment (dashboard web prediksi harga pangan).')
+""")
+
+md("## Selesai")
+
+nb['cells'] = cells
+nb.metadata = {
+    "kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"},
+    "language_info": {"name": "python", "version": "3.10"},
+}
+
+with open('/mnt/user-data/outputs/TCN_Skripsi_Final.ipynb', 'w') as f:
+    nbf.write(nb, f)
+
+print("Notebook created:", len(cells), "cells")

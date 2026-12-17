@@ -1,0 +1,45 @@
+{
+  "feature_cols": [
+    "Price",
+    "Lag_1",
+    "Lag_3",
+    "Lag_7",
+    "Lag_14",
+    "Lag_30",
+    "MA_7",
+    "MA_14",
+    "MA_30",
+    "EMA_7",
+    "EMA_14",
+    "EMA_30",
+    "Sin_Day",
+    "Cos_Day",
+    "STD_7"
+  ],
+  "target_col": "Price",
+  "input_window": 60,
+  "horizons": [
+    7,
+    15,
+    30
+  ],
+  "commodities": [
+    "Bawang Merah",
+    "Bawang Putih",
+    "Beras",
+    "Cabai Merah",
+    "Cabai Rawit",
+    "Daging Ayam",
+    "Daging Sapi",
+    "Gula Pasir",
+    "Minyak Goreng",
+    "Telur Ayam"
+  ],
+  "num_features": 15,
+  "tcn_default": {
+    "num_filters": 64,
+    "kernel_size": 3,
+    "num_layers": 3,
+    "dropout": 0.2
+  }
+}

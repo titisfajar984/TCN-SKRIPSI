@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta content="width=device-width, initial-scale=1.0" name="viewport">
+<title>Papan Pasar Digital &mdash; Prediksi Harga Pangan Jawa Timur</title>
+
+<!-- Material Symbols -->
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet">
+<!-- Google Fonts -->
+<link href="https://fonts.googleapis.com" rel="preconnect">
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=IBM+Plex+Mono:wght@500;600&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+
+<!-- Tailwind CSS -->
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<!-- Chart.js — DIBUNDLE LOKAL (static/chart.min.js), bukan CDN, supaya tetap jalan tanpa internet -->
+<script src="{{ url_for('static', filename='chart.min.js') }}"></script>
+
+<script id="tailwind-config">
+  tailwind.config = {
+    darkMode: "class",
+    theme: {
+      extend: {
+        colors: {
+          "tertiary-fixed": "#bcefc5",
+          "surface-container-lowest": "#ffffff",
+          "surface-container-highest": "#dce6d2",
+          "surface": "#f3fde8",
+          "outline": "#71796f",
+          "on-secondary": "#ffffff",
+          "tertiary": "#235132",
+          "outline-variant": "#c0c9bd",
+          "error-container": "#ffdad6",
+          "on-secondary-fixed-variant": "#624000",
+          "surface-variant": "#dce6d2",
+          "surface-container": "#e7f1dd",
+          "on-secondary-fixed": "#291800",
+          "error": "#ba1a1a",
+          "primary-fixed-dim": "#96d59c",
+          "on-error-container": "#93000a",
+          "secondary-fixed-dim": "#ffb94f",
+          "tertiary-container": "#3b6948",
+          "primary-fixed": "#b1f2b6",
+          "on-surface": "#161e12",
+          "surface-dim": "#d4ddc9",
+          "on-surface-variant": "#414940",
+          "primary": "#145226",
+          "on-primary-container": "#a8e9ae",
+          "on-tertiary": "#ffffff",
+          "on-primary-fixed-variant": "#125226",
+          "on-primary-fixed": "#002109",
+          "secondary-fixed": "#ffddb3",
+          "surface-container-low": "#edf7e2",
+          "on-background": "#161e12",
+          "inverse-on-surface": "#eaf4e0",
+          "on-error": "#ffffff",
+          "on-tertiary-fixed-variant": "#225031",
+          "secondary": "#825500",
+          "tertiary-fixed-dim": "#a1d2aa",
+          "surface-bright": "#f3fde8",
+          "surface-tint": "#2e6a3b",
+          "surface-container-high": "#e2ebd7",
+          "background": "#f3fde8",
+          "inverse-primary": "#96d59c",
+          "on-secondary-container": "#704900",
+          "secondary-container": "#fdb64a",
+          "on-primary": "#ffffff",
+          "on-tertiary-fixed": "#00210d",
+          "inverse-surface": "#2a3325",
+          "on-tertiary-container": "#b4e6bd",
+          "primary-container": "#2f6b3c"
+        },
+        borderRadius: { DEFAULT: "0.125rem", lg: "0.25rem", xl: "0.5rem", full: "0.75rem" },
+        spacing: { "margin-mobile": "16px", "bento-gap": "16px", "margin-desktop": "40px", unit: "4px", gutter: "24px" },
+        fontFamily: {
+          "headline-lg-mobile": ["Fraunces"], "body-md": ["Inter"], "title-md": ["Inter"],
+          "data-mono": ["IBM Plex Mono"], "headline-lg": ["Fraunces"], "label-sm": ["Inter"], "display-lg": ["Fraunces"]
+        },
+        fontSize: {
+          "headline-lg-mobile": ["24px", { lineHeight: "32px", fontWeight: "600" }],
+          "body-md": ["16px", { lineHeight: "24px", fontWeight: "400" }],
+          "title-md": ["18px", { lineHeight: "24px", fontWeight: "600" }],
+          "data-mono": ["14px", { lineHeight: "20px", letterSpacing: "-0.01em", fontWeight: "500" }],
+          "headline-lg": ["32px", { lineHeight: "40px", fontWeight: "600" }],
+          "label-sm": ["12px", { lineHeight: "16px", fontWeight: "700" }],
+          "display-lg": ["44px", { lineHeight: "52px", letterSpacing: "-0.02em", fontWeight: "600" }]
+        }
+      }
+    }
+  }
+</script>
+
+<style>
+  .parallax-layer { position: absolute; bottom: 0; left: 0; width: 100%; pointer-events: none; }
+
+  .ticker-wrap { width: 100%; overflow: hidden; white-space: nowrap; box-sizing: border-box; }
+  .ticker { display: inline-block; animation: ticker 32s linear infinite; }
+  .ticker-track:hover .ticker { animation-play-state: paused; }
+  @keyframes ticker { 0% { transform: translate3d(0,0,0); } 100% { transform: translate3d(-50%,0,0); } }
+
+  .glass-panel {
+    background: rgba(255,255,255,0.7);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(226,232,224,0.5);
+  }
+
+  .commodity-row.active { background: #edf7e2; }
+
+  .skel { background: linear-gradient(90deg, #dce6d2, #f3fde8, #dce6d2); background-size: 200% 100%; animation: shimmer 1.3s infinite; border-radius: 4px; }
+  @keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ticker { animation: none; }
+    .skel { animation: none; }
+  }
+</style>
+</head>
+<body class="bg-surface text-on-surface font-body-md antialiased min-h-screen flex flex-col">
+
+<!-- TopNavBar -->
+<nav class="fixed top-0 w-full z-50 flex justify-between items-center px-margin-mobile md:px-margin-desktop h-16 bg-white/70 backdrop-blur-md border-b border-outline-variant/30 transition-all duration-300 ease-in-out">
+  <div class="font-headline-lg-mobile text-headline-lg-mobile font-semibold text-primary">Papan Pasar</div>
+  <div class="hidden md:flex items-center gap-6">
+    <a class="text-primary border-b-2 border-primary pb-1 font-body-md text-body-md" href="#hero">Dashboard</a>
+    <a class="text-on-surface-variant hover:text-primary transition-colors px-2 py-1 rounded font-body-md text-body-md" href="#overviewGrid">Komoditas</a>
+    <a class="text-on-surface-variant hover:text-primary transition-colors px-2 py-1 rounded font-body-md text-body-md" href="#detailSection">Forecasting</a>
+  </div>
+  <div class="flex items-center gap-2 text-primary">
+    <span class="font-data-mono text-[11px] text-on-surface-variant hidden sm:inline" id="lastUpdatedText">memuat&hellip;</span>
+    <span class="material-symbols-outlined text-[20px]">eco</span>
+  </div>
+</nav>
+
+<main class="flex-grow pt-16">
+
+  <!-- Hero Section with Parallax -->
+  <section class="relative h-[380px] md:h-[440px] overflow-hidden bg-gradient-to-b from-surface-container-low to-surface flex items-center justify-center" id="hero">
+    <div class="relative z-10 text-center px-4 max-w-3xl glass-panel p-8 rounded-xl shadow-sm">
+      <p class="font-data-mono text-[11px] tracking-widest uppercase text-tertiary mb-3 flex items-center justify-center gap-2">
+        <span class="w-1.5 h-1.5 rounded-full bg-tertiary inline-block animate-pulse"></span> TCN Deep Learning &middot; Live
+      </p>
+      <h1 class="font-display-lg text-display-lg text-primary mb-4">Agricultural<br>Intelligence</h1>
+      <p class="font-body-md text-body-md text-on-surface-variant max-w-2xl mx-auto">Prediksi harga 10 komoditas pangan strategis Jawa Timur menggunakan
+      Temporal Convolutional Network &mdash; data historis 2017&ndash;2025, horizon H+7 / H+15 / H+30.</p>
+    </div>
+
+    <!-- Parallax SVG Layers -->
+    <svg class="parallax-layer text-surface-container-highest" style="bottom:-20px;z-index:1;" viewBox="0 0 1440 320">
+      <path d="M0,160L48,170.7C96,181,192,203,288,197.3C384,192,480,160,576,160C672,160,768,192,864,213.3C960,235,1056,245,1152,229.3C1248,213,1344,171,1392,150.4L1440,128L1440,320L1392,320C1344,320,1248,320,1152,320C1056,320,960,320,864,320C768,320,672,320,576,320C480,320,384,320,288,320C192,320,96,320,48,320L0,320Z" fill="currentColor" fill-opacity="0.5"></path>
+    </svg>
+    <svg class="parallax-layer text-surface-container" style="bottom:-10px;z-index:2;" viewBox="0 0 1440 320">
+      <path d="M0,224L60,213.3C120,203,240,181,360,181.3C480,181,600,203,720,224C840,245,960,267,1080,250.7C1200,235,1320,181,1380,154.7L1440,128L1440,320L1380,320C1320,320,1200,320,1080,320C960,320,840,320,720,320C600,320,480,320,360,320C240,320,120,320,60,320L0,320Z" fill="currentColor" fill-opacity="0.8"></path>
+    </svg>
+    <svg class="parallax-layer text-surface" style="bottom:0px;z-index:3;" viewBox="0 0 1440 320">
+      <path d="M0,288L80,277.3C160,267,320,245,480,240C640,235,800,245,960,250.7C1120,256,1280,256,1360,256L1440,256L1440,320L1360,320C1280,320,1120,320,960,320C800,320,640,320,480,320C320,320,160,320,80,320L0,320Z" fill="currentColor"></path>
+    </svg>
+  </section>
+
+  <!-- Ticker Section -->
+  <div class="bg-surface-container-highest border-y border-outline-variant/30 py-2 ticker-track" id="ticker">
+    <div class="ticker-wrap overflow-hidden">
+      <div class="ticker inline-block space-x-8 px-4 font-data-mono text-data-mono text-on-surface" id="tickerContent">
+        <span class="inline-flex items-center gap-2 skel" style="width:160px;height:16px;"></span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bento Grid Dashboard -->
+  <div class="max-w-[1600px] mx-auto px-margin-mobile md:px-margin-desktop py-8 grid grid-cols-1 lg:grid-cols-12 gap-bento-gap">
+
+    <!-- Sidebar / Overview -->
+    <div class="lg:col-span-4 flex flex-col gap-bento-gap" id="overviewGrid">
+      <!-- Summary Card -->
+      <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 hover:-translate-y-1 transition-transform duration-300">
+        <h2 class="font-headline-lg-mobile text-headline-lg-mobile text-on-surface mb-4">Market Pulse</h2>
+        <div class="flex items-end justify-between border-b border-surface-container-highest pb-4 mb-4">
+          <div>
+            <div class="font-label-sm text-label-sm text-on-surface-variant uppercase tracking-wider mb-1">Rata-rata Perubahan Harian</div>
+            <div class="font-data-mono text-[24px] font-bold text-primary" id="marketPulseValue">&hellip;</div>
+          </div>
+          <div class="flex items-center px-2 py-1 rounded" id="marketPulseBadge">
+            <span class="material-symbols-outlined text-[16px] mr-1">trending_flat</span>
+            <span class="font-data-mono text-[14px]">&ndash;</span>
+          </div>
+        </div>
+        <p class="font-body-md text-[13px] text-on-surface-variant">Dihitung dari perubahan harga terakhir seluruh komoditas.</p>
+      </div>
+
+      <!-- Commodity List -->
+      <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-0 overflow-hidden flex-grow flex flex-col">
+        <div class="p-4 border-b border-surface-container-highest bg-surface-container-low/50">
+          <h3 class="font-title-md text-title-md text-on-surface">10 Komoditas</h3>
+        </div>
+        <div class="flex-grow overflow-y-auto max-h-[560px]">
+          <ul class="divide-y divide-surface-container-highest" id="commodityList"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Detail Section -->
+    <div class="lg:col-span-8 flex flex-col gap-bento-gap" id="detailSection">
+
+      <!-- Main Chart Card -->
+      <div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-6 glass-panel flex-grow flex flex-col">
+        <div class="flex flex-col md:flex-row justify-between items-start md:items-center mb-6 gap-4 flex-wrap">
+          <div>
+            <h2 class="font-headline-lg text-headline-lg text-on-surface" id="detailHeadline">&hellip;</h2>
+            <p class="font-body-md text-body-md text-on-surface-variant mt-1" id="detailSub">Memuat data historis dan prediksi.</p>
+          </div>
+          <div class="flex flex-col items-end gap-2">
+            <div class="flex items-center gap-2 bg-surface-container-low p-1 rounded-lg border border-outline-variant/50" id="modelToggle"></div>
+            <div class="flex items-center gap-2 bg-surface-container-low p-1 rounded-lg border border-outline-variant/50" id="horizonToggle"></div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-4 mb-3 font-label-sm text-label-sm text-on-surface-variant" id="legendRow">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#161e12"></span>Aktual</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#145226"></span>Optimized</span>
+          <span class="inline-flex items-center gap-1.5" id="legendBaseline" style="display:none;"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:#825500"></span>Baseline</span>
+        </div>
+
+        <div class="relative w-full flex-grow min-h-[320px]">
+          <canvas id="mainChart"></canvas>
+        </div>
+
+        <p class="font-data-mono text-[12px] text-on-surface-variant mt-3" id="statusText">Memuat&hellip;</p>
+      </div>
+
+      <!-- Secondary Data (Table) -->
+      <div class="bg-surface-container-lowest border border-outline-variant rounded-xl overflow-hidden">
+        <div class="p-4 border-b border-surface-container-highest bg-surface-container-low/50">
+          <h3 class="font-title-md text-title-md text-on-surface">Rincian Prediksi Harian</h3>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="bg-surface text-on-surface-variant font-label-sm text-label-sm uppercase tracking-wider">
+                <th class="p-4 font-bold border-b border-surface-container-highest">Hari</th>
+                <th class="p-4 font-bold border-b border-surface-container-highest">Tanggal</th>
+                <th class="p-4 font-bold border-b border-surface-container-highest">Optimized</th>
+                <th class="p-4 font-bold border-b border-surface-container-highest" id="baselineColHeader" style="display:none;">Baseline</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-surface-container-highest font-data-mono text-data-mono text-on-surface" id="dataTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div>
+  </div>
+</main>
+
+<!-- Footer -->
+<footer class="w-full py-8 px-margin-mobile md:px-margin-desktop flex flex-col md:flex-row justify-between items-center gap-4 bg-surface-container-lowest border-t border-outline-variant">
+  <div class="font-headline-lg-mobile text-headline-lg-mobile text-primary">Papan Pasar</div>
+  <div class="font-body-md text-body-md text-on-surface text-center md:text-left">
+    Model Temporal Convolutional Network (TCN) &mdash; data historis 10 komoditas pangan strategis Jawa Timur, 2017&ndash;2025.
+  </div>
+</footer>
+
+<script>
+const COMMODITY_ICONS = {
+  'Bawang Merah': 'eco', 'Bawang Putih': 'eco', 'Beras': 'grass',
+  'Cabai Merah': 'local_fire_department', 'Cabai Rawit': 'local_fire_department',
+  'Daging Ayam': 'egg_alt', 'Daging Sapi': 'kebab_dining', 'Gula Pasir': 'icecream',
+  'Minyak Goreng': 'water_drop', 'Telur Ayam': 'egg',
+};
+const iconFor = (name) => COMMODITY_ICONS[name] || 'eco';
+
+const HORIZONS = {{ horizons | tojson }};
+const COMMODITIES = {{ commodities | tojson }};
+
+let chartInstance = null;
+let currentCommodity = null;
+let currentHorizon = HORIZONS[0];
+let currentMode = 'compare';   // default: langsung mode Bandingkan (3 garis dari awal)
+let fullDataCache = {};
+
+const commodityList   = document.getElementById('commodityList');
+const tickerContent   = document.getElementById('tickerContent');
+const detailHeadline  = document.getElementById('detailHeadline');
+const detailSub       = document.getElementById('detailSub');
+const modelToggle     = document.getElementById('modelToggle');
+const horizonToggle   = document.getElementById('horizonToggle');
+const statusText      = document.getElementById('statusText');
+const dataTableBody   = document.getElementById('dataTableBody');
+const legendBaseline  = document.getElementById('legendBaseline');
+const baselineColHeader = document.getElementById('baselineColHeader');
+const marketPulseValue = document.getElementById('marketPulseValue');
+const marketPulseBadge = document.getElementById('marketPulseBadge');
+const lastUpdatedText  = document.getElementById('lastUpdatedText');
+
+function fmtRupiah(v) {
+  return 'Rp ' + Number(v).toLocaleString('id-ID', { maximumFractionDigits: 0 });
+}
+
+async function fetchJSON(url, options) {
+  const res = await fetch(url, options);
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Terjadi kesalahan.');
+  return data;
+}
+
+/* ---------------- TOGGLE BUTTONS (model & horizon) ---------------- */
+const MODEL_LABELS = { optimized: 'Optimized', baseline: 'Baseline', compare: 'Bandingkan' };
+
+function buildToggles() {
+  modelToggle.innerHTML = '';
+  ['optimized', 'baseline', 'compare'].forEach(mode => {
+    const btn = document.createElement('button');
+    btn.textContent = MODEL_LABELS[mode];
+    btn.dataset.mode = mode;
+    btn.className = toggleClass(mode === currentMode);
+    btn.addEventListener('click', () => {
+      currentMode = mode;
+      refreshToggleStyles();
+      renderFromCache();
+    });
+    modelToggle.appendChild(btn);
+  });
+
+  horizonToggle.innerHTML = '';
+  HORIZONS.forEach(h => {
+    const btn = document.createElement('button');
+    btn.textContent = `H+${h}`;
+    btn.dataset.horizon = h;
+    btn.className = toggleClass(h === currentHorizon);
+    btn.addEventListener('click', () => {
+      currentHorizon = h;
+      refreshToggleStyles();
+      renderFromCache();
+    });
+    horizonToggle.appendChild(btn);
+  });
+}
+
+function toggleClass(active) {
+  return active
+    ? "px-4 py-1.5 rounded-md font-label-sm text-label-sm transition-colors bg-primary text-on-primary shadow-sm"
+    : "px-4 py-1.5 rounded-md font-label-sm text-label-sm transition-colors text-on-surface-variant hover:text-on-surface hover:bg-surface-variant/50";
+}
+
+function refreshToggleStyles() {
+  modelToggle.querySelectorAll('button').forEach(b => b.className = toggleClass(b.dataset.mode === currentMode));
+  horizonToggle.querySelectorAll('button').forEach(b => b.className = toggleClass(Number(b.dataset.horizon) === currentHorizon));
+}
+
+/* ---------------- SIDEBAR LIST + TICKER ---------------- */
+async function buildOverview() {
+  commodityList.innerHTML = '';
+  tickerContent.innerHTML = '';
+
+  COMMODITIES.forEach(c => {
+    const li = document.createElement('li');
+    li.className = 'commodity-row';
+    li.dataset.commodity = c;
+    li.innerHTML = `
+      <button class="w-full text-left px-4 py-4 hover:bg-surface-container-low transition-colors flex items-center justify-between group" data-role="btn">
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded bg-primary-container text-on-primary-container flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined">${iconFor(c)}</span>
+          </div>
+          <div>
+            <div class="font-title-md text-[16px] text-on-surface group-hover:text-primary transition-colors">${c}</div>
+            <div class="font-label-sm text-label-sm text-on-surface-variant">Jawa Timur</div>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="font-data-mono text-data-mono text-on-surface skel" style="width:70px;height:14px;"></div>
+        </div>
+      </button>`;
+    li.querySelector('button').addEventListener('click', () => selectCommodity(c));
+    commodityList.appendChild(li);
+  });
+
+  try {
+    const data = await fetchJSON('/api/overview');
+    let sumChange = 0, countChange = 0;
+
+    const tickerHTML = [];
+    data.commodities.forEach(entry => {
+      const li = commodityList.querySelector(`li[data-commodity="${entry.commodity}"] > button > div.text-right`);
+      const change = entry.change_pct ?? 0;
+      const isUp = change > 0, isDown = change < 0;
+      const color = isUp ? 'text-error' : isDown ? 'text-tertiary' : 'text-on-surface-variant';
+      const icon = isUp ? 'arrow_upward' : isDown ? 'arrow_downward' : 'remove';
+
+      if (li) {
+        li.innerHTML = `
+          <div class="font-data-mono text-data-mono text-on-surface">${entry.latest_price != null ? fmtRupiah(entry.latest_price) : 'n/a'}</div>
+          <div class="font-data-mono text-[12px] ${color} flex items-center justify-end gap-0.5">
+            <span class="material-symbols-outlined text-[14px]">${icon}</span>${Math.abs(change).toFixed(1)}%
+          </div>`;
+      }
+
+      if (entry.latest_price != null) { sumChange += change; countChange++; }
+
+      tickerHTML.push(`<span class="inline-flex items-center gap-2"><span class="font-bold">${entry.commodity}:</span><span>${entry.latest_price != null ? fmtRupiah(entry.latest_price) : 'n/a'}</span><span class="${color} flex items-center"><span class="material-symbols-outlined text-[16px]">${icon}</span>${Math.abs(change).toFixed(1)}%</span></span>`);
+    });
+
+    tickerContent.innerHTML = tickerHTML.join('') + tickerHTML.join('');
+
+    if (countChange > 0) {
+      const avg = sumChange / countChange;
+      marketPulseValue.textContent = `${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%`;
+      const badgeColor = avg > 0 ? 'text-error bg-error-container' : avg < 0 ? 'text-tertiary bg-tertiary-fixed' : 'text-on-surface-variant bg-surface-container-high';
+      marketPulseBadge.className = `flex items-center px-2 py-1 rounded ${badgeColor}`;
+      marketPulseBadge.innerHTML = `<span class="material-symbols-outlined text-[16px] mr-1">${avg > 0 ? 'trending_up' : avg < 0 ? 'trending_down' : 'trending_flat'}</span><span class="font-data-mono text-[14px]">${avg >= 0 ? '+' : ''}${avg.toFixed(2)}%</span>`;
+    }
+
+    lastUpdatedText.textContent = `Update ${new Date().toLocaleTimeString('id-ID')}`;
+  } catch (err) {
+    tickerContent.innerHTML = `<span class="text-error">Gagal memuat ringkasan pasar: ${err.message}</span>`;
+  }
+}
+
+function markActiveCommodity(commodity) {
+  commodityList.querySelectorAll('li').forEach(li => {
+    li.classList.toggle('active', li.dataset.commodity === commodity);
+  });
+}
+
+/* ---------------- SELECT COMMODITY -> fetch semua horizon x model sekaligus ---------------- */
+async function selectCommodity(commodity) {
+  currentCommodity = commodity;
+  markActiveCommodity(commodity);
+  detailHeadline.textContent = commodity;
+  detailSub.textContent = 'Memuat histori & seluruh proyeksi horizon...';
+  statusText.textContent = 'Memuat data...';
+
+  try {
+    const data = await fetchJSON(`/api/predict/full?commodity=${encodeURIComponent(commodity)}`);
+    fullDataCache = data;
+    detailSub.textContent = `Riwayat harga & proyeksi ${HORIZONS.join('/')} hari, model Baseline vs Optimized.`;
+    statusText.textContent = `Data historis terakhir: ${data.last_actual_date}.`;
+    renderFromCache();
+  } catch (err) {
+    statusText.textContent = err.message;
+    detailSub.textContent = 'Gagal memuat data.';
+  }
+}
+
+function renderFromCache() {
+  if (!fullDataCache || !fullDataCache.results) return;
+  const bucket = fullDataCache.results[String(currentHorizon)] || {};
+  const optimized = bucket.optimized && !bucket.optimized.error ? bucket.optimized.predictions : null;
+  const baseline = bucket.baseline && !bucket.baseline.error ? bucket.baseline.predictions : null;
+
+  legendBaseline.style.display = currentMode !== 'optimized' ? 'inline-flex' : 'none';
+  baselineColHeader.style.display = currentMode !== 'optimized' ? '' : 'none';
+
+  // Mode "compare" -> TIGA garis (Aktual + Optimized + Baseline) langsung tampil bersamaan.
+  const showOptimized = currentMode !== 'baseline' ? optimized : null;
+  const showBaseline = currentMode !== 'optimized' ? baseline : null;
+
+  updateChart(fullDataCache.history, showOptimized, showBaseline);
+  updateTable(showOptimized, showBaseline);
+}
+
+/* ---------------- CHART (3 dataset sekaligus saat compare) ---------------- */
+function updateChart(historyRows, optimizedRows, baselineRows) {
+  const ctx = document.getElementById('mainChart').getContext('2d');
+
+  const historyLabels = historyRows.map(r => r.date);
+  const historyPrices = historyRows.map(r => r.price);
+  const predSource = optimizedRows || baselineRows || [];
+  const predLabels = predSource.map(r => r.date);
+  const labels = [...historyLabels, ...predLabels];
+
+  const padHistory = (arr) => [...arr, ...Array(predLabels.length).fill(null)];
+  const padPred = (rows) => rows
+    ? [...Array(historyPrices.length - 1).fill(null), historyPrices[historyPrices.length - 1], ...rows.map(r => r.price)]
+    : null;
+
+  const datasets = [{
+    label: 'Aktual',
+    data: padHistory(historyPrices),
+    borderColor: '#161e12',
+    backgroundColor: 'rgba(22,30,18,0.06)',
+    borderWidth: 2.2, pointRadius: 0, tension: 0.35, fill: false,
+  }];
+
+  // Optimized & Baseline di-push BERSAMAAN ke datasets sebelum new Chart() dipanggil,
+  // sehingga saat mode Bandingkan aktif, ketiga garis muncul serentak sejak render
+  // pertama — bukan satu-satu menyusul di render berikutnya.
+  if (optimizedRows) datasets.push({
+    label: 'Optimized', data: padPred(optimizedRows),
+    borderColor: '#145226', backgroundColor: 'rgba(20,82,38,0.08)',
+    borderDash: optimizedRows && baselineRows ? [6, 3] : [], borderWidth: 2.2, pointRadius: 2, tension: 0.35, fill: false,
+  });
+
+  if (baselineRows) datasets.push({
+    label: 'Baseline', data: padPred(baselineRows),
+    borderColor: '#825500', backgroundColor: 'rgba(130,85,0,0.08)',
+    borderDash: [2, 3], borderWidth: 2.2, pointRadius: 2, tension: 0.35, fill: false,
+  });
+
+  if (chartInstance) chartInstance.destroy();
+
+  chartInstance = new Chart(ctx, {
+    type: 'line',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(255,255,255,0.95)',
+          titleColor: '#161e12', bodyColor: '#161e12',
+          borderColor: '#e2ebd7', borderWidth: 1,
+          titleFont: { family: "'IBM Plex Mono', monospace" },
+          bodyFont: { family: "'IBM Plex Mono', monospace" },
+          callbacks: { label: (c) => `${c.dataset.label}: ${fmtRupiah(c.parsed.y)}` },
+        },
+      },
+      scales: {
+        x: { grid: { display: false }, ticks: { font: { family: "'IBM Plex Mono', monospace", size: 10 }, color: '#414940', maxTicksLimit: 10 } },
+        y: { grid: { color: '#e2ebd7' }, ticks: { font: { family: "'IBM Plex Mono', monospace", size: 10 }, color: '#414940', callback: (v) => fmtRupiah(v) }, beginAtZero: false },
+      },
+    },
+  });
+}
+
+function updateTable(optimizedRows, baselineRows) {
+  dataTableBody.innerHTML = '';
+  const rows = optimizedRows || baselineRows || [];
+  rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+    tr.className = 'hover:bg-secondary/5 transition-colors';
+    let html = `<td class="p-4">H+${row.day}</td><td class="p-4">${row.date}</td>`;
+    html += `<td class="p-4 font-bold text-on-surface">${optimizedRows ? fmtRupiah(optimizedRows[i].price) : '&ndash;'}</td>`;
+    if (baselineRows) html += `<td class="p-4 font-bold text-on-surface">${fmtRupiah(baselineRows[i].price)}</td>`;
+    tr.innerHTML = html;
+    dataTableBody.appendChild(tr);
+  });
+}
+
+/* ---------------- Parallax Effect ---------------- */
+window.addEventListener('scroll', () => {
+  const layers = document.querySelectorAll('.parallax-layer');
+  const scrolled = window.scrollY;
+  layers.forEach((layer, index) => {
+    const speed = 0.2 + (index * 0.1);
+    layer.style.transform = `translateY(${scrolled * speed}px)`;
+  });
+}, { passive: true });
+
+/* ---------------- Init ---------------- */
+document.addEventListener('DOMContentLoaded', async () => {
+  buildToggles();
+  await buildOverview();
+  if (COMMODITIES.length) selectCommodity(COMMODITIES[0]);
+});
+</script>
+</body>
+</html>

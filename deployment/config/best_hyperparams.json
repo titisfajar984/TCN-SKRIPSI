@@ -1,0 +1,218 @@
+{
+  "7": {
+    "Bawang Merah": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 3,
+      "dropout": 0.21885456270197293,
+      "dilation_base": 2
+    },
+    "Bawang Putih": {
+      "num_filters": 128,
+      "kernel_size": 5,
+      "num_layers": 2,
+      "dropout": 0.164775996657232,
+      "dilation_base": 4
+    },
+    "Beras": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 3,
+      "dropout": 0.14932560717743393,
+      "dilation_base": 4
+    },
+    "Cabai Merah": {
+      "num_filters": 32,
+      "kernel_size": 7,
+      "num_layers": 2,
+      "dropout": 0.38819621734127163,
+      "dilation_base": 2
+    },
+    "Cabai Rawit": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 4,
+      "dropout": 0.20764416604604255,
+      "dilation_base": 2
+    },
+    "Daging Ayam": {
+      "num_filters": 128,
+      "kernel_size": 7,
+      "num_layers": 3,
+      "dropout": 0.3974240417887184,
+      "dilation_base": 4
+    },
+    "Daging Sapi": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.37282261526388466,
+      "dilation_base": 4
+    },
+    "Gula Pasir": {
+      "num_filters": 128,
+      "kernel_size": 5,
+      "num_layers": 2,
+      "dropout": 0.2605819967421221,
+      "dilation_base": 2
+    },
+    "Minyak Goreng": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 3,
+      "dropout": 0.23226193154312344,
+      "dilation_base": 2
+    },
+    "Telur Ayam": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 3,
+      "dropout": 0.27233293240930506,
+      "dilation_base": 4
+    }
+  },
+  "15": {
+    "Bawang Merah": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 2,
+      "dropout": 0.14573357994797845,
+      "dilation_base": 4
+    },
+    "Bawang Putih": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 3,
+      "dropout": 0.1601891940848896,
+      "dilation_base": 4
+    },
+    "Beras": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 3,
+      "dropout": 0.2024155825099308,
+      "dilation_base": 4
+    },
+    "Cabai Merah": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 2,
+      "dropout": 0.3679457098577208,
+      "dilation_base": 2
+    },
+    "Cabai Rawit": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 3,
+      "dropout": 0.2648334302789943,
+      "dilation_base": 2
+    },
+    "Daging Ayam": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 4,
+      "dropout": 0.3667396191053517,
+      "dilation_base": 2
+    },
+    "Daging Sapi": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.36753606316643106,
+      "dilation_base": 4
+    },
+    "Gula Pasir": {
+      "num_filters": 32,
+      "kernel_size": 7,
+      "num_layers": 3,
+      "dropout": 0.2756208527485671,
+      "dilation_base": 2
+    },
+    "Minyak Goreng": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.30792322254574733,
+      "dilation_base": 4
+    },
+    "Telur Ayam": {
+      "num_filters": 32,
+      "kernel_size": 7,
+      "num_layers": 2,
+      "dropout": 0.24382401425284758,
+      "dilation_base": 2
+    }
+  },
+  "30": {
+    "Bawang Merah": {
+      "num_filters": 64,
+      "kernel_size": 3,
+      "num_layers": 3,
+      "dropout": 0.1505130113514091,
+      "dilation_base": 2
+    },
+    "Bawang Putih": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 4,
+      "dropout": 0.14853654769195285,
+      "dilation_base": 4
+    },
+    "Beras": {
+      "num_filters": 128,
+      "kernel_size": 5,
+      "num_layers": 2,
+      "dropout": 0.23397694556428134,
+      "dilation_base": 2
+    },
+    "Cabai Merah": {
+      "num_filters": 128,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.19398838077549696,
+      "dilation_base": 2
+    },
+    "Cabai Rawit": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 4,
+      "dropout": 0.3855902859811462,
+      "dilation_base": 4
+    },
+    "Daging Ayam": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.3758238431680333,
+      "dilation_base": 4
+    },
+    "Daging Sapi": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 2,
+      "dropout": 0.39830491144445995,
+      "dilation_base": 2
+    },
+    "Gula Pasir": {
+      "num_filters": 64,
+      "kernel_size": 7,
+      "num_layers": 2,
+      "dropout": 0.17577574904604568,
+      "dilation_base": 2
+    },
+    "Minyak Goreng": {
+      "num_filters": 32,
+      "kernel_size": 5,
+      "num_layers": 4,
+      "dropout": 0.18715725884814088,
+      "dilation_base": 4
+    },
+    "Telur Ayam": {
+      "num_filters": 32,
+      "kernel_size": 3,
+      "num_layers": 2,
+      "dropout": 0.30143719182995116,
+      "dilation_base": 4
+    }
+  }
+}

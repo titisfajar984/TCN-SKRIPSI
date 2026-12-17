@@ -1,0 +1,7 @@
+Horizon,Model,RMSE,MAE,MAPE
+7 Hari,Baseline,1749.71,1306.08,2.81
+7 Hari,Optimized,1427.05,1011.99,1.76
+15 Hari,Baseline,2527.21,1923.29,3.8
+15 Hari,Optimized,2190.12,1608.7,3.02
+30 Hari,Baseline,3484.02,2628.31,5.35
+30 Hari,Optimized,2910.98,2137.05,4.22
